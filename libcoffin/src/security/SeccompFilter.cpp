@@ -1,0 +1,262 @@
+/**
+ * @file SeccompFilter.cpp
+ * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
+ *
+ * @brief Seccomp BPF filter implementation.
+ */
+
+#ifdef __linux__
+
+#include "coffin/security/SeccompFilter.h"
+#include "coffin/common/exceptions/CoffinException.h"
+
+#include <algorithm>
+#include <cerrno>
+#include <cstring>
+#include <linux/audit.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <sys/prctl.h>
+#include <sys/syscall.h>
+
+namespace coffin::security {
+
+/**
+ * @name SeccompFilter
+ * @brief Construct a SeccompFilter with the default allowed syscall list.
+ *
+ * The default list includes all syscalls needed by a Go runtime on x86_64.
+ */
+SeccompFilter::SeccompFilter() {
+    allowed_syscalls_ = {
+        SYS_read,
+        SYS_write,
+        SYS_close,
+        SYS_fstat,
+        SYS_mmap,
+        SYS_mprotect,
+        SYS_munmap,
+        SYS_brk,
+        SYS_rt_sigaction,
+        SYS_rt_sigprocmask,
+        SYS_rt_sigreturn,
+        SYS_ioctl,
+        SYS_pread64,
+        SYS_pwrite64,
+        SYS_readv,
+        SYS_writev,
+        SYS_access,
+        SYS_pipe,
+        SYS_select,
+        SYS_sched_yield,
+        SYS_mremap,
+        SYS_msync,
+        SYS_madvise,
+        SYS_shmget,
+        SYS_shmat,
+        SYS_shmctl,
+        SYS_dup,
+        SYS_dup2,
+        SYS_pause,
+        SYS_nanosleep,
+        SYS_getitimer,
+        SYS_alarm,
+        SYS_setitimer,
+        SYS_getpid,
+        SYS_socket,
+        SYS_connect,
+        SYS_accept,
+        SYS_sendto,
+        SYS_recvfrom,
+        SYS_sendmsg,
+        SYS_recvmsg,
+        SYS_shutdown,
+        SYS_bind,
+        SYS_listen,
+        SYS_getsockname,
+        SYS_getpeername,
+        SYS_socketpair,
+        SYS_setsockopt,
+        SYS_getsockopt,
+        SYS_clone,
+        SYS_fork,
+        SYS_execve,
+        SYS_exit,
+        SYS_wait4,
+        SYS_kill,
+        SYS_uname,
+        SYS_fcntl,
+        SYS_flock,
+        SYS_fsync,
+        SYS_fdatasync,
+        SYS_truncate,
+        SYS_ftruncate,
+        SYS_getdents,
+        SYS_getcwd,
+        SYS_chdir,
+        SYS_rename,
+        SYS_mkdir,
+        SYS_rmdir,
+        SYS_link,
+        SYS_unlink,
+        SYS_symlink,
+        SYS_readlink,
+        SYS_chmod,
+        SYS_fchmod,
+        SYS_chown,
+        SYS_fchown,
+        SYS_lchown,
+        SYS_umask,
+        SYS_gettimeofday,
+        SYS_getrlimit,
+        SYS_getrusage,
+        SYS_sysinfo,
+        SYS_times,
+        SYS_getuid,
+        SYS_getgid,
+        SYS_geteuid,
+        SYS_getegid,
+        SYS_setpgid,
+        SYS_getppid,
+        SYS_getpgrp,
+        SYS_setsid,
+        SYS_getgroups,
+        SYS_setgroups,
+        SYS_sigaltstack,
+        SYS_mlock,
+        SYS_munlock,
+        SYS_futex,
+        SYS_epoll_create,
+        SYS_epoll_ctl,
+        SYS_epoll_wait,
+        SYS_openat,
+        SYS_mkdirat,
+        SYS_newfstatat,
+        SYS_unlinkat,
+        SYS_renameat,
+        SYS_pipe2,
+        SYS_epoll_create1,
+        SYS_prlimit64,
+        SYS_getrandom,
+        SYS_memfd_create,
+        SYS_clone3,
+        SYS_close_range,
+#ifdef SYS_epoll_pwait2
+        SYS_epoll_pwait2,
+#endif
+        SYS_exit_group,
+        SYS_set_tid_address,
+        SYS_set_robust_list,
+        SYS_arch_prctl,
+        SYS_tgkill,
+        SYS_clock_gettime,
+        SYS_clock_nanosleep,
+    };
+
+    // Sort for deterministic BPF program generation.
+    std::sort(allowed_syscalls_.begin(), allowed_syscalls_.end());
+
+    // Remove duplicates (should not exist, but be safe).
+    allowed_syscalls_.erase(
+        std::unique(allowed_syscalls_.begin(), allowed_syscalls_.end()),
+        allowed_syscalls_.end());
+}
+
+/**
+ * @name buildProgram
+ * @brief Build the BPF filter program from the allowed syscall list.
+ *
+ * The program structure:
+ * 1. Load the architecture from seccomp_data.
+ * 2. If not x86_64, kill the process.
+ * 3. Load the syscall number from seccomp_data.
+ * 4. For each allowed syscall, jump to ALLOW if matched.
+ * 5. Default: KILL_PROCESS.
+ * 6. ALLOW: return SECCOMP_RET_ALLOW.
+ *
+ * @return Vector of BPF instructions forming the filter program.
+ */
+std::vector<struct sock_filter> SeccompFilter::buildProgram() const {
+    std::vector<struct sock_filter> prog;
+
+    // Load architecture (seccomp_data offset 4).
+    prog.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, 4));
+
+    // Check architecture is x86_64.
+    prog.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
+
+    // Not x86_64: kill process.
+    prog.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
+
+    // Load syscall number (seccomp_data offset 0).
+    prog.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, 0));
+
+    // For each allowed syscall: if match, jump to ALLOW (at end).
+    // The ALLOW instruction is at: current_pos + (remaining_syscalls) + 1 (the KILL)
+    // For syscall i (0-indexed from here), jump forward by (n - i - 1 + 1) = (n - i) on match.
+    auto n = allowed_syscalls_.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        // If matches, jump to ALLOW. jt = distance to ALLOW, jf = 0 (next instruction).
+        auto jump_to_allow = static_cast<std::uint8_t>(n - i);
+        prog.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, allowed_syscalls_[i], jump_to_allow, 0));
+    }
+
+    // Default: kill process.
+    prog.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
+
+    // ALLOW: return allow.
+    prog.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW));
+
+    return prog;
+}
+
+/**
+ * @name apply
+ * @brief Apply the seccomp filter to the current process.
+ *
+ * Sets PR_SET_NO_NEW_PRIVS (required before seccomp filter) and installs
+ * the BPF filter via prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER).
+ *
+ * @throws coffin::CoffinException on failure.
+ */
+void SeccompFilter::apply() const {
+    // PR_SET_NO_NEW_PRIVS is required before applying a seccomp filter
+    // as an unprivileged process.
+    if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
+        throw CoffinException("prctl(PR_SET_NO_NEW_PRIVS) failed: "
+                            + std::string(std::strerror(errno)));
+    }
+
+    auto prog = buildProgram();
+
+    struct sock_fprog fprog{};
+    fprog.len = static_cast<unsigned short>(prog.size());
+    fprog.filter = prog.data();
+
+    if (::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &fprog) != 0) {
+        throw CoffinException("prctl(PR_SET_SECCOMP) failed: "
+                            + std::string(std::strerror(errno)));
+    }
+}
+
+/**
+ * @name allowedSyscalls
+ * @brief Return the list of allowed syscall numbers.
+ * @return Const reference to the vector of allowed syscall numbers.
+ */
+const std::vector<std::uint32_t>& SeccompFilter::allowedSyscalls() const noexcept {
+    return allowed_syscalls_;
+}
+
+/**
+ * @name instructionCount
+ * @brief Return the number of BPF instructions in the built program.
+ * @return Number of instructions.
+ */
+std::size_t SeccompFilter::instructionCount() const {
+    return buildProgram().size();
+}
+
+} // namespace coffin::security
+
+#endif // __linux__

@@ -11,9 +11,13 @@
 #include "coffin/oci/Bundle.h"
 #ifdef __linux__
 #include "coffin/ns/NamespaceManager.h"
+#include "coffin/cgroup/CgroupManager.h"
+#include "coffin/security/Capabilities.h"
+#include "coffin/security/SeccompFilter.h"
 #endif
 #include <memory>
 #include <string>
+#include <sys/types.h>
 
 namespace coffin::container {
 
@@ -101,18 +105,29 @@ public:
 
     /**
      * @name kill
-     * @brief Send a signal to the container (placeholder).
-     * @param signal Signal number to send.
+     * @brief Send a signal to the container's init process.
+     * @param signal Signal number to send (e.g. SIGTERM, SIGKILL).
      * @throws coffin::CoffinException if the container is not in Running state.
      */
     void kill(int signal);
+
+    /**
+     * @name pid
+     * @brief Return the PID of the container's init process.
+     * @return Process ID, or 0 if no process is running.
+     */
+    [[nodiscard]] pid_t pid() const noexcept;
 
 private:
     std::string id_;         ///< Unique container identifier.
     ContainerState state_;   ///< Current lifecycle state.
     oci::Bundle bundle_;     ///< OCI bundle for this container.
+    pid_t pid_ = 0;          ///< PID of the container's init process.
 #ifdef __linux__
     std::unique_ptr<ns::NamespaceManager> ns_manager_; ///< Namespace manager for this container.
+    std::unique_ptr<cgroup::CgroupManager> cgroup_manager_; ///< Cgroup resource limits.
+    security::Capabilities capabilities_;    ///< Capability dropping.
+    security::SeccompFilter seccomp_filter_; ///< Seccomp BPF filter.
 #endif
 };
 
