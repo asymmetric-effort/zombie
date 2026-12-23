@@ -1,0 +1,147 @@
+/**
+ * @file CgroupManager.h
+ * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
+ *
+ * @brief Cgroup v2 resource limit management for containers.
+ */
+
+#ifndef COFFIN_CGROUP_CGROUPMANAGER_H
+#define COFFIN_CGROUP_CGROUPMANAGER_H
+
+#ifdef __linux__
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+namespace coffin::cgroup {
+
+/**
+ * @name CpuStats
+ * @brief CPU usage statistics read from cpu.stat.
+ */
+struct CpuStats {
+    std::uint64_t usage_usec = 0;  ///< Total CPU usage in microseconds.
+    std::uint64_t user_usec = 0;   ///< User-space CPU usage in microseconds.
+    std::uint64_t system_usec = 0; ///< Kernel-space CPU usage in microseconds.
+};
+
+/**
+ * @name CgroupManager
+ * @brief Manages a cgroup v2 subtree for a single container.
+ *
+ * Creates a cgroup directory under the unified cgroup v2 hierarchy,
+ * sets memory and CPU limits, and reads current usage. RAII cleanup
+ * removes the cgroup directory on destruction.
+ *
+ * If cgroup v2 is not available (e.g. in Docker without delegation),
+ * operations fail gracefully and the manager reports itself as unavailable.
+ */
+class CgroupManager {
+public:
+    /**
+     * @name CgroupManager
+     * @brief Construct a CgroupManager for the given container ID.
+     * @param container_id Unique container identifier used as the cgroup name.
+     */
+    explicit CgroupManager(std::string container_id);
+
+    /**
+     * @name ~CgroupManager
+     * @brief Destructor. Removes the cgroup directory if it was created.
+     */
+    ~CgroupManager();
+
+    CgroupManager(const CgroupManager&) = delete;
+    CgroupManager& operator=(const CgroupManager&) = delete;
+    CgroupManager(CgroupManager&&) noexcept;
+    CgroupManager& operator=(CgroupManager&&) noexcept;
+
+    /**
+     * @name setup
+     * @brief Create the cgroup directory and verify cgroup v2 availability.
+     * @return True if the cgroup was created successfully, false if cgroup v2
+     *         is not available or permissions are insufficient.
+     */
+    bool setup();
+
+    /**
+     * @name isAvailable
+     * @brief Check whether cgroup v2 is available and the cgroup was created.
+     * @return True if the cgroup is active and usable.
+     */
+    [[nodiscard]] bool isAvailable() const noexcept;
+
+    /**
+     * @name setMemoryLimit
+     * @brief Set the memory limit (memory.max) in bytes.
+     * @param bytes Maximum memory in bytes. Use 0 for "max" (unlimited).
+     * @return True if the limit was set, false on failure.
+     */
+    bool setMemoryLimit(std::uint64_t bytes);
+
+    /**
+     * @name setCpuLimit
+     * @brief Set the CPU bandwidth limit (cpu.max).
+     * @param quota_usec CPU quota in microseconds per period.
+     * @param period_usec CPU period in microseconds (default 100000 = 100ms).
+     * @return True if the limit was set, false on failure.
+     */
+    bool setCpuLimit(std::uint64_t quota_usec, std::uint64_t period_usec = 100000);
+
+    /**
+     * @name memoryUsage
+     * @brief Read current memory usage (memory.current) in bytes.
+     * @return Current memory usage, or 0 if unavailable.
+     */
+    [[nodiscard]] std::uint64_t memoryUsage() const;
+
+    /**
+     * @name cpuStats
+     * @brief Read current CPU statistics from cpu.stat.
+     * @return CpuStats structure with usage values, or zeroed if unavailable.
+     */
+    [[nodiscard]] CpuStats cpuStats() const;
+
+    /**
+     * @name cgroupPath
+     * @brief Return the filesystem path of the cgroup directory.
+     * @return Path to the cgroup directory.
+     */
+    [[nodiscard]] const std::filesystem::path& cgroupPath() const noexcept;
+
+    /**
+     * @name isCgroupV2Available
+     * @brief Static check for cgroup v2 availability on the system.
+     * @return True if /sys/fs/cgroup is a cgroup2 filesystem.
+     */
+    [[nodiscard]] static bool isCgroupV2Available();
+
+private:
+    /**
+     * @name writeFile
+     * @brief Write a string to a file within the cgroup directory.
+     * @param filename Name of the cgroup control file.
+     * @param value Value to write.
+     * @return True on success, false on failure.
+     */
+    bool writeFile(const std::string& filename, const std::string& value) const;
+
+    /**
+     * @name readFile
+     * @brief Read the contents of a file within the cgroup directory.
+     * @param filename Name of the cgroup control file.
+     * @return File contents, or empty string on failure.
+     */
+    [[nodiscard]] std::string readFile(const std::string& filename) const;
+
+    std::string container_id_;        ///< Container identifier.
+    std::filesystem::path cgroup_path_; ///< Path to the cgroup directory.
+    bool available_ = false;          ///< Whether the cgroup is active.
+    bool created_ = false;            ///< Whether we created the directory (for cleanup).
+};
+
+} // namespace coffin::cgroup
+
+#endif // __linux__
+#endif // COFFIN_CGROUP_CGROUPMANAGER_H
