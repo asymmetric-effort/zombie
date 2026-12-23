@@ -1,8 +1,11 @@
 package lint
 
 import (
+	"encoding/pem"
+	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // knownExtensions maps file extensions to a human-readable category.
@@ -24,6 +27,7 @@ var knownExtensions = map[string]string{
 	".cc":    "cpp",
 	".cxx":   "cpp",
 	".cmake": "cmake",
+	".pem":   "certificate",
 }
 
 // knownBasenames maps exact file base names to a category.
@@ -83,6 +87,43 @@ func checkFiletypes(root string, files []string) []Failure {
 	return failures
 }
 
+// checkCertificates validates .pem files for UTF-8 encoding and valid PEM format.
+func checkCertificates(root string, files []string) []Failure {
+	var pemFiles []string
+	for _, f := range files {
+		if hasExtension(f, ".pem") {
+			pemFiles = append(pemFiles, f)
+		}
+	}
+	if len(pemFiles) == 0 {
+		return nil
+	}
+
+	var failures []Failure
+	for _, f := range pemFiles {
+		failures = append(failures, validatePEM(root, f)...)
+	}
+	return failures
+}
+
+// validatePEM checks that a file is valid UTF-8 and contains at least one
+// PEM block.
+func validatePEM(root, rel string) []Failure {
+	data, err := os.ReadFile(filepath.Join(root, rel))
+	if err != nil {
+		return []Failure{{File: rel, Message: "cannot read file: " + err.Error()}}
+	}
+	if !utf8.Valid(data) {
+		return []Failure{{File: rel, Message: "file is not valid UTF-8"}}
+	}
+	block, _ := pem.Decode(data)
+	if block == nil {
+		return []Failure{{File: rel, Message: "no valid PEM block found"}}
+	}
+	return nil
+}
+
 func init() {
 	registerChecker("filetype", checkFiletypes)
+	registerChecker("certificate", checkCertificates)
 }

@@ -261,27 +261,30 @@ func runCppCoverage(root string) (float64, bool, error) {
 	return pct, true, nil
 }
 
-// hasTestSources checks whether the given directory contains C++ test files.
+// hasTestSources checks whether the given directory or any of its
+// subdirectories contain C++ test files.
 func hasTestSources(dir string) bool {
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
 		return false
 	}
 
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
+	found := false
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
 		}
-		name := e.Name()
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
 		if strings.HasSuffix(name, ".cpp") || strings.HasSuffix(name, ".cc") {
-			return true
+			found = true
+			return filepath.SkipAll
 		}
-	}
-	return false
+		return nil
+	})
+	return found
 }
 
 // hasCoverageBuild checks whether the build directory contains .gcno files,

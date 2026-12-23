@@ -1,8 +1,6 @@
 // Package cmd provides the subcommand dispatch framework for project tools.
 package cmd
 
-import "fmt"
-
 // Command describes a single subcommand.
 type Command struct {
 	// Name is the subcommand name used on the command line.
@@ -18,6 +16,3 @@ type Command struct {
 	// It returns a non-nil error on failure.
 	Run func(args []string) error
 }
-
-// ErrNotImplemented is returned by subcommands that are not yet implemented.
-var ErrNotImplemented = fmt.Errorf("not yet implemented")
