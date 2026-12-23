@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      lint_go: ${{ steps.check.outputs.lint_go }}
+      lint_cpp: ${{ steps.check.outputs.lint_cpp }}
+      lint_md: ${{ steps.check.outputs.lint_md }}
+      lint_workflow: ${{ steps.check.outputs.lint_workflow }}
+      test: ${{ steps.check.outputs.test }}
+      build: ${{ steps.check.outputs.build }}
+      e2e: ${{ steps.check.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - id: check
+        run: |
+          # Determine base commit
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+          fi
+          # Run changes tool and parse output
+          OUTPUT=$(go run ./tools changes "$BASE" 2>&1) || true
+          # Set outputs based on stages found
+          echo "lint_go=$(echo "$OUTPUT" | grep -q 'lint:go' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "lint_cpp=$(echo "$OUTPUT" | grep -q 'lint:cpp' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "lint_md=$(echo "$OUTPUT" | grep -q 'lint:markdown' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "lint_workflow=$(echo "$OUTPUT" | grep -q 'lint:workflow' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "test=$(echo "$OUTPUT" | grep -q 'test:' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "build=$(echo "$OUTPUT" | grep -q 'build' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "e2e=$(echo "$OUTPUT" | grep -q 'e2e' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  lint:
+    needs: changes
+    if: >-
+      needs.changes.outputs.lint_go == 'true' ||
+      needs.changes.outputs.lint_cpp == 'true' ||
+      needs.changes.outputs.lint_md == 'true' ||
+      needs.changes.outputs.lint_workflow == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: go run ./tools lint
+
+  test:
+    needs: [changes, lint]
+    if: >-
+      always() &&
+      needs.changes.outputs.test == 'true' &&
+      (needs.lint.result == 'success' || needs.lint.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: go run ./tools cover
+
+  build:
+    needs: [changes, test]
+    if: >-
+      always() &&
+      needs.changes.outputs.build == 'true' &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: go run ./tools build
+
+  e2e:
+    needs: [changes, build]
+    if: >-
+      always() &&
+      needs.changes.outputs.e2e == 'true' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+      - run: go run ./tools build
+      - run: go run ./tools e2e
