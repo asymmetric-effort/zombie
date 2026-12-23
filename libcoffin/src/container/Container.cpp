@@ -7,6 +7,7 @@
 
 #include "coffin/container/Container.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include <memory>
 #include <utility>
 
 namespace coffin::container {
@@ -35,7 +36,11 @@ const char* stateToString(ContainerState state) noexcept {
 Container::Container(std::string id, oci::Bundle bundle)
     : id_(std::move(id))
     , state_(ContainerState::Created)
-    , bundle_(std::move(bundle)) {}
+    , bundle_(std::move(bundle))
+#ifdef __linux__
+    , ns_manager_(std::make_unique<ns::NamespaceManager>(bundle_.rootfsPath(), id_))
+#endif
+{}
 
 /**
  * @name id

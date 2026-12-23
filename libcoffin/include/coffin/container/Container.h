@@ -9,6 +9,10 @@
 #define COFFIN_CONTAINER_CONTAINER_H
 
 #include "coffin/oci/Bundle.h"
+#ifdef __linux__
+#include "coffin/ns/NamespaceManager.h"
+#endif
+#include <memory>
 #include <string>
 
 namespace coffin::container {
@@ -55,8 +59,8 @@ public:
      */
     ~Container() = default;
 
-    Container(const Container&) = default;
-    Container& operator=(const Container&) = default;
+    Container(const Container&) = delete;
+    Container& operator=(const Container&) = delete;
     Container(Container&&) = default;
     Container& operator=(Container&&) = default;
 
@@ -107,6 +111,9 @@ private:
     std::string id_;         ///< Unique container identifier.
     ContainerState state_;   ///< Current lifecycle state.
     oci::Bundle bundle_;     ///< OCI bundle for this container.
+#ifdef __linux__
+    std::unique_ptr<ns::NamespaceManager> ns_manager_; ///< Namespace manager for this container.
+#endif
 };
 
 } // namespace coffin::container
