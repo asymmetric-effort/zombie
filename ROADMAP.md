@@ -362,6 +362,8 @@ zombie dev local logs [-f]                         Show the logs, -f to follow t
 
 #### Checks before any change
 
+Apply verifies CIS Level 1 hardening on all available hosts and repairs any drift before making changes.
+
 Apply stops before it makes any change in these cases:
 
 - **Conflict.** If the cluster changed after the plan, the hashes do not match. Apply changes nothing and reports the conflict.
@@ -486,14 +488,15 @@ If the operator had already locked the cluster, that lock stays in place after a
 
 ### Init and join
 
-`zombie init <IP address>` starts a new cluster. It creates the signing key, sets up the host as a cluster of one, and has the host create the cluster key for encrypted secrets. It skips the quorum lock and the host lock, because there is nothing to conflict with.
+`zombie init <IP address>` starts a new cluster. It hardens the host to CIS Level 1, installs and configures a time synchronization service (chronyd on RHEL/Rocky, ntpd on Debian/Ubuntu, chosen automatically for the detected OS), creates the signing key, sets up the host as a cluster of one, and has the host create the cluster key for encrypted secrets. It skips the quorum lock and the host lock, because there is nothing to conflict with.
 
 `zombie join <IP address>` adds a host to the cluster. The CLI:
 
-1. Uploads the files that the host needs, which include its mTLS certificate.
-2. Configures the host and starts zombied under systemd, as a non-root user whose only privileges are to listen on ports below 1024 and to manage its delegated cgroup subtree. If the host does not support cgroup v2 or user namespaces, the CLI stops. zombied then starts the containers of the services.
-3. Gives the host the address of an existing host. The new host gets the configuration by gossip and starts its host lock.
-4. Runs automated, non-destructive tests: all seven services pass their health checks, the new host and the existing hosts can connect to each other with mTLS, and the new host has the cluster’s configuration version.
+1. Hardens the host to CIS Level 1 and installs and configures time synchronization the same way as `zombie init`.
+2. Uploads the files that the host needs, which include its mTLS certificate.
+3. Configures the host and starts zombied under systemd, as a non-root user whose only privileges are to listen on ports below 1024 and to manage its delegated cgroup subtree. If the host does not support cgroup v2 or user namespaces, the CLI stops. zombied then starts the containers of the services.
+4. Gives the host the address of an existing host. The new host gets the configuration by gossip and starts its host lock.
+5. Runs automated, non-destructive tests: all seven services pass their health checks, the new host and the existing hosts can connect to each other with mTLS, and the new host has the cluster’s configuration version.
 
 If all tests pass, the CLI prints: `Your host has been bitten by a zombie.` If a test fails, the CLI reports which one.
 
@@ -1758,12 +1761,12 @@ The invariants of this specification have priority over these conventions, such 
 
 #### C++
 
-libcoffin is the only C++ code. It uses C++23 with Clang and LLVM. The build pipelines use CMake and Ninja. It is linked with musl and libc++, whose licenses are permitted.
+libcoffin is the only C++ code. It uses C++23 with Clang and LLVM. The build pipelines use CMake and Ninja. It is linked with glibc and libc++, whose licenses are permitted.
 
 Design:
 
 - The design is object-oriented and uses polymorphism: components are behind abstract interfaces, and high-level classes depend only on those interfaces.
-- Dependencies are injected through constructors. This includes an observability interface, which sends events and counters asynchronously on a background thread. zombied passes them to zombie-logs and zombie-stats.
+- Dependencies are injected through constructors. This includes an observability interface, which sends logs and stats to zombie-logs and zombie-stats over Unix sockets, consistent with the other services.
 - RAII is followed strictly, without exceptions. It manages every resource, such as memory, file descriptors, mounts and namespaces. There is no manual memory management.
 - There is no recursion, except tail calls.
 - Asynchronous lambdas with coroutines are preferred where they are feasible.
