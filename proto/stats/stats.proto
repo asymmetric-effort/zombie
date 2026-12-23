@@ -1,0 +1,29 @@
+syntax = "proto3";
+package zombie.stats;
+option go_package = "github.com/asymmetric-effort/zombie/proto/stats";
+
+// StatsValue is a typed value using oneof.
+message StatsValue {
+  oneof value {
+    int32 int32_value = 1;
+    int64 int64_value = 2;
+    uint32 uint32_value = 3;
+    uint64 uint64_value = 4;
+    float float_value = 5;
+    double double_value = 6;
+    bool bool_value = 7;
+  }
+}
+
+// StatsEntry is one key/value stat record.
+message StatsEntry {
+  bytes key = 1;
+  StatsValue value = 2;
+}
+
+// StatsMessage carries health, heartbeat, and stat records.
+message StatsMessage {
+  bool healthy = 1;
+  uint64 heartbeat = 2;
+  repeated StatsEntry entries = 3;
+}
