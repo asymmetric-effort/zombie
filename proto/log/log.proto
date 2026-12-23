@@ -1,0 +1,30 @@
+syntax = "proto3";
+package zombie.log;
+option go_package = "github.com/asymmetric-effort/zombie/proto/log";
+
+// Severity levels per RFC 5424
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_EMERGENCY = 1;
+  SEVERITY_ALERT = 2;
+  SEVERITY_CRITICAL = 3;
+  SEVERITY_ERROR = 4;
+  SEVERITY_WARNING = 5;
+  SEVERITY_NOTICE = 6;
+  SEVERITY_INFORMATIONAL = 7;
+  SEVERITY_DEBUG = 8;
+}
+
+// LogRecord is one structured log entry.
+message LogRecord {
+  int64 timestamp_unix_nano = 1;
+  Severity severity = 2;
+  bytes message = 3;
+  map<string, bytes> structured_data = 4;
+}
+
+// LogWrapper carries the logger name and a batch of records.
+message LogWrapper {
+  bytes logger_name = 1;
+  repeated LogRecord records = 2;
+}
