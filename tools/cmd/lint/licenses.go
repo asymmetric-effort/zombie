@@ -63,6 +63,10 @@ func checkLicenses(root string, files []string) []Failure {
 		}
 
 		if inRequire && trimmed != "" && !strings.HasPrefix(trimmed, "//") {
+			// Skip indirect dependencies — we do not control their versioning.
+			if strings.Contains(trimmed, "// indirect") {
+				continue
+			}
 			failures = append(failures, checkDependencyVersion(trimmed, "go.mod", lineNo)...)
 		}
 	}

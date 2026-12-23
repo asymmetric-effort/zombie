@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package zombie.cron;
+
+option go_package = "github.com/asymmetric-effort/zombie/proto/cron";
+
+// ClaimRequest asks a host to grant a claim for a scheduled invocation.
+message ClaimRequest {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+
+  // The scheduled time as Unix nanoseconds.
+  int64 scheduled_time_unix_nano = 2;
+
+  // The host identifier (UUID) of the requesting host.
+  bytes requesting_host_id = 3;
+}
+
+// ClaimResponse indicates whether the claim was granted.
+message ClaimResponse {
+  // Whether the claim was granted to the requesting host.
+  bool granted = 1;
+
+  // The expiry time of the grant as Unix nanoseconds.
+  int64 expiry_unix_nano = 2;
+}
+
+// RenewRequest renews an existing claim grant.
+message RenewRequest {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+
+  // The scheduled time as Unix nanoseconds.
+  int64 scheduled_time_unix_nano = 2;
+
+  // The host identifier (UUID) of the host that holds the claim.
+  bytes holder_host_id = 3;
+}
+
+// RenewResponse indicates whether the renewal succeeded.
+message RenewResponse {
+  // Whether the renewal was accepted.
+  bool renewed = 1;
+
+  // The new expiry time of the grant as Unix nanoseconds.
+  int64 expiry_unix_nano = 2;
+}
+
+// InvocationState is the state of a scheduled invocation.
+enum InvocationState {
+  INVOCATION_STATE_UNSPECIFIED = 0;
+  INVOCATION_STATE_STARTED = 1;
+  INVOCATION_STATE_COMPLETE = 2;
+  INVOCATION_STATE_FAILED = 3;
+}
+
+// InvocationRecord records the state of a scheduled invocation on a quorum.
+message InvocationRecord {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+
+  // The scheduled time as Unix nanoseconds.
+  int64 scheduled_time_unix_nano = 2;
+
+  // The host identifier (UUID) of the host that runs the invocation.
+  bytes host_id = 3;
+
+  // The state of the invocation.
+  InvocationState state = 4;
+
+  // The exit code of the function, if the invocation is complete or failed.
+  int32 exit_code = 5;
+
+  // The retry number, starting from zero.
+  uint32 retry_number = 6;
+}
+
+// RecordResponse acknowledges the receipt of an invocation record.
+message RecordResponse {
+  // Whether the record was accepted.
+  bool accepted = 1;
+}
+
+// Cron is the inter-host gRPC service for zombie-cron.
+// It handles claim grants, claim renewals, and invocation records between hosts.
+service Cron {
+  // RequestClaim asks a host to grant a claim for a scheduled invocation.
+  rpc RequestClaim(ClaimRequest) returns (ClaimResponse);
+
+  // RenewClaim renews an existing claim while a function runs.
+  rpc RenewClaim(RenewRequest) returns (RenewResponse);
+
+  // RecordInvocation records the state of a scheduled invocation on this host.
+  rpc RecordInvocation(InvocationRecord) returns (RecordResponse);
+}
