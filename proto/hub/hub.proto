@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package zombie.hub;
+
+option go_package = "github.com/asymmetric-effort/zombie/proto/hub";
+
+// BinaryInfo describes a binary that a host has.
+message BinaryInfo {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+
+  // The hash of the binary content.
+  bytes hash = 2;
+
+  // The file name of the binary.
+  bytes file_name = 3;
+
+  // The logical name of the function.
+  bytes logical_name = 4;
+}
+
+// AvailabilityRequest asks which binaries a host has.
+message AvailabilityRequest {
+  // The host identifier (UUID) of the requesting host.
+  bytes requesting_host_id = 1;
+
+  // The function identifiers to check. If empty, return all.
+  repeated bytes function_ids = 2;
+}
+
+// AvailabilityResponse lists the binaries that a host has.
+message AvailabilityResponse {
+  // The binaries available on the responding host.
+  repeated BinaryInfo binaries = 1;
+}
+
+// DiffTransferRequest asks for a binary diff between two versions.
+message DiffTransferRequest {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+
+  // The hash of the binary that the requesting host already has.
+  bytes base_hash = 2;
+
+  // The hash of the binary that the requesting host wants.
+  bytes target_hash = 3;
+}
+
+// DiffTransferResponse carries a compressed binary diff.
+message DiffTransferResponse {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+
+  // The compressed diff data. If is_full is true, this is the full binary.
+  bytes data = 2;
+
+  // Whether data is the full binary (compressed) instead of a diff.
+  bool is_full = 3;
+
+  // The hash of the target binary, for verification.
+  bytes target_hash = 4;
+}
+
+// FullBinaryRequest asks for the full binary of a function.
+message FullBinaryRequest {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+
+  // The hash of the binary that the requesting host wants.
+  bytes target_hash = 2;
+}
+
+// FullBinaryResponse carries a compressed full binary.
+message FullBinaryResponse {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+
+  // The compressed binary data.
+  bytes data = 2;
+
+  // The hash of the binary, for verification.
+  bytes hash = 3;
+}
+
+// Hub is the inter-host gRPC service for zombie-hub.
+// It handles binary availability queries, diff transfers,
+// and full binary transfers between hosts.
+service Hub {
+  // CheckAvailability returns which binaries a host has.
+  rpc CheckAvailability(AvailabilityRequest) returns (AvailabilityResponse);
+
+  // TransferDiff sends a compressed binary diff to the requesting host.
+  rpc TransferDiff(DiffTransferRequest) returns (DiffTransferResponse);
+
+  // TransferFull sends a compressed full binary to the requesting host.
+  rpc TransferFull(FullBinaryRequest) returns (FullBinaryResponse);
+}

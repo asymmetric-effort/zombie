@@ -1,0 +1,136 @@
+syntax = "proto3";
+
+package zombie.cfg;
+
+option go_package = "github.com/asymmetric-effort/zombie/proto/cfg";
+
+// MerkleNode is one node in a Merkle tree, used for comparison.
+message MerkleNode {
+  // The path to this node in the tree (level and position).
+  repeated uint32 path = 1;
+
+  // The hash of this node.
+  bytes hash = 2;
+}
+
+// CompareRequest initiates a Merkle tree comparison for gossip.
+message CompareRequest {
+  // The tree identifier: configuration, a namespace name, or apply history.
+  bytes tree_id = 1;
+
+  // The root hash of the tree on the requesting host.
+  bytes root_hash = 2;
+
+  // The nodes at the level being compared.
+  repeated MerkleNode nodes = 3;
+}
+
+// CompareResponse returns the result of a Merkle tree comparison.
+message CompareResponse {
+  // Whether the trees are identical (root hashes match).
+  bool identical = 1;
+
+  // The nodes that differ, so the requester can drill down or exchange keys.
+  repeated MerkleNode differing_nodes = 2;
+
+  // The root hash of the tree on the responding host.
+  bytes root_hash = 3;
+}
+
+// KeyExchangeEntry is one key/value pair exchanged during gossip.
+message KeyExchangeEntry {
+  // The key.
+  bytes key = 1;
+
+  // The value.
+  bytes value = 2;
+
+  // The version hash that contains this key/value.
+  bytes version_hash = 3;
+}
+
+// KeyExchangeRequest sends keys that the other host is missing.
+message KeyExchangeRequest {
+  // The tree identifier.
+  bytes tree_id = 1;
+
+  // The entries to send.
+  repeated KeyExchangeEntry entries = 2;
+}
+
+// KeyExchangeResponse acknowledges the receipt of keys.
+message KeyExchangeResponse {
+  // Whether all entries were accepted.
+  bool accepted = 1;
+
+  // The number of entries that were applied.
+  uint32 applied_count = 2;
+}
+
+// FastMapRow is a row in the fast map table, exchanged via gossip.
+message FastMapRow {
+  // The row identifier (UUID).
+  bytes row_id = 1;
+
+  // The function identifier (UUID).
+  bytes function_id = 2;
+
+  // The host identifier (UUID).
+  bytes host_id = 3;
+
+  // The refresh counter.
+  uint64 refresh_counter = 4;
+}
+
+// FastMapUpdate carries fast map rows during gossip.
+message FastMapUpdate {
+  // The rows from this host.
+  repeated FastMapRow rows = 1;
+}
+
+// FastMapResponse acknowledges a fast map update.
+message FastMapResponse {
+  // Whether the update was accepted.
+  bool accepted = 1;
+}
+
+// ConfigChange carries a configuration change to apply.
+message ConfigChange {
+  // The tree identifier.
+  bytes tree_id = 1;
+
+  // The branch number for concurrent change ordering.
+  uint64 branch_number = 2;
+
+  // The parent version hash.
+  bytes parent_hash = 3;
+
+  // The entries in this change.
+  repeated KeyExchangeEntry entries = 4;
+}
+
+// ConfigChangeResponse acknowledges a configuration change.
+message ConfigChangeResponse {
+  // Whether the change was accepted.
+  bool accepted = 1;
+
+  // The version hash after the change.
+  bytes version_hash = 2;
+}
+
+// Cfg is the inter-host gRPC service for zombie-cfg.
+// It handles gossip exchanges (Merkle tree comparison, key exchange),
+// fast map table synchronisation, and configuration changes between hosts.
+service Cfg {
+  // CompareTrees compares Merkle tree root hashes and returns differing nodes.
+  rpc CompareTrees(CompareRequest) returns (CompareResponse);
+
+  // ExchangeKeys sends key/value entries that the other host is missing.
+  rpc ExchangeKeys(KeyExchangeRequest) returns (KeyExchangeResponse);
+
+  // SyncFastMap exchanges fast map table rows between hosts.
+  rpc SyncFastMap(FastMapUpdate) returns (FastMapResponse);
+
+  // PropagateChange sends a configuration change to another host.
+  rpc PropagateChange(ConfigChange) returns (ConfigChangeResponse);
+}

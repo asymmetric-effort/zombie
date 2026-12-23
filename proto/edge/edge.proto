@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package zombie.edge;
+
+option go_package = "github.com/asymmetric-effort/zombie/proto/edge";
+
+// ForwardRequest carries a request from one zombie-edge to another
+// in the internal frame format, for inter-host invocation.
+message ForwardRequest {
+  // The function identifier (UUID) of the target function.
+  bytes function_id = 1;
+
+  // The message ID that matches a response to its request.
+  bytes message_id = 2;
+
+  // The serialised request data in the internal frame format.
+  bytes payload = 3;
+}
+
+// ForwardResponse carries the response back to the originating host.
+message ForwardResponse {
+  // The message ID that matches this response to its request.
+  bytes message_id = 1;
+
+  // The serialised response data in the internal frame format.
+  bytes payload = 2;
+
+  // Whether the invocation failed on the remote host.
+  bool error = 3;
+
+  // The error message, if any.
+  bytes error_message = 4;
+}
+
+// HostInfo describes a host that can run a function.
+message HostInfo {
+  // The host identifier (UUID).
+  bytes host_id = 1;
+
+  // The IP address of the host.
+  bytes ip_address = 2;
+
+  // Whether the host has the binary for the requested function.
+  bool has_binary = 3;
+
+  // The number of replicas currently running on this host.
+  uint32 replica_count = 4;
+}
+
+// HostSelectionRequest asks which hosts can run a function.
+message HostSelectionRequest {
+  // The function identifier (UUID).
+  bytes function_id = 1;
+}
+
+// HostSelectionResponse returns the hosts that can run a function.
+message HostSelectionResponse {
+  // The hosts that have the binary and can accept requests.
+  repeated HostInfo hosts = 1;
+}
+
+// Edge is the inter-host gRPC service for zombie-edge.
+// It handles request forwarding between hosts and host selection queries.
+service Edge {
+  // Forward sends a request to another host for invocation and returns the response.
+  rpc Forward(ForwardRequest) returns (ForwardResponse);
+
+  // SelectHosts returns the hosts that can run a given function.
+  rpc SelectHosts(HostSelectionRequest) returns (HostSelectionResponse);
+}
