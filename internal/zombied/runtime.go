@@ -1,0 +1,180 @@
+package zombied
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"sync"
+)
+
+// Error values returned by the runtime.
+var (
+	// ErrRuntimeStopped indicates the runtime has been stopped.
+	ErrRuntimeStopped = errors.New("zombied: runtime stopped")
+)
+
+// RuntimeConfig holds configuration for the zombied runtime.
+type RuntimeConfig struct {
+	// HealthAddr is the address for the health check endpoint.
+	HealthAddr []byte
+
+	// HubClient fetches function binaries from zombie-hub.
+	HubClient HubClient
+
+	// ContainerRuntime manages function containers.
+	ContainerRuntime ContainerRuntimeInterface
+
+	// LogForwarder forwards function logs to zombie-logs.
+	LogForwarder ForwardWriter
+
+	// StatsForwarder forwards function stats to zombie-stats.
+	StatsForwarder ForwardWriter
+
+	// HostLimits are the aggregate resource limits for this host.
+	HostLimits HostResourceLimits
+}
+
+// Runtime is the main zombied runtime that orchestrates function containers.
+type Runtime struct {
+	mu       sync.Mutex
+	config   RuntimeConfig
+	health   *HealthChecker
+	replicas map[string]*Replica
+	stopped  bool
+}
+
+// NewRuntime creates a Runtime with the given configuration.
+func NewRuntime(cfg RuntimeConfig) *Runtime {
+	return &Runtime{
+		config:   cfg,
+		health:   NewHealthChecker(),
+		replicas: make(map[string]*Replica),
+	}
+}
+
+// Run starts the runtime, including the health check server. It blocks
+// until the runtime is stopped.
+func (r *Runtime) Run() error {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", HealthHandler(r.health))
+
+	addr := string(r.config.HealthAddr)
+	if addr == "" {
+		addr = ":8080"
+	}
+
+	r.health.SetHealthy(true)
+
+	server := &http.Server{
+		Addr:    addr,
+		Handler: mux,
+	}
+
+	return server.ListenAndServe()
+}
+
+// Stop gracefully stops the runtime and all replicas.
+func (r *Runtime) Stop() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.stopped = true
+	r.health.SetHealthy(false)
+
+	// Stop all replicas.
+	for id, rep := range r.replicas {
+		rep.Stop()
+		delete(r.replicas, id)
+	}
+	return nil
+}
+
+// StartReplica creates and starts a function replica.
+func (r *Runtime) StartReplica(funcID []byte, cfg FunctionConfig) (*Replica, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.stopped {
+		return nil, ErrRuntimeStopped
+	}
+
+	// Check host-level aggregate limits.
+	if err := r.checkHostLimits(cfg); err != nil {
+		return nil, err
+	}
+
+	// Check per-function replica limit.
+	count := r.replicaCountForFunction(funcID)
+	if cfg.MaxReplicas > 0 && count >= cfg.MaxReplicas {
+		return nil, fmt.Errorf("zombied: replica limit reached for %s (%d/%d)",
+			string(funcID), count, cfg.MaxReplicas)
+	}
+
+	rep, err := NewReplica(funcID, cfg, r.config)
+	if err != nil {
+		return nil, fmt.Errorf("zombied: create replica: %w", err)
+	}
+
+	r.replicas[string(rep.ID())] = rep
+	return rep, nil
+}
+
+// RemoveReplica removes a replica from tracking.
+func (r *Runtime) RemoveReplica(replicaID []byte) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.replicas, string(replicaID))
+}
+
+// ReplicaCount returns the total number of active replicas.
+func (r *Runtime) ReplicaCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.replicas)
+}
+
+// replicaCountForFunction returns the number of replicas for a function.
+// Caller must hold r.mu.
+func (r *Runtime) replicaCountForFunction(funcID []byte) int {
+	count := 0
+	for _, rep := range r.replicas {
+		if string(rep.FunctionID()) == string(funcID) {
+			count++
+		}
+	}
+	return count
+}
+
+// checkHostLimits verifies the new replica would not exceed host-level limits.
+// Caller must hold r.mu.
+func (r *Runtime) checkHostLimits(cfg FunctionConfig) error {
+	limits := r.config.HostLimits
+
+	if limits.MaxReplicas > 0 && len(r.replicas) >= limits.MaxReplicas {
+		return errors.New("zombied: host replica limit reached")
+	}
+
+	// Check aggregate memory.
+	if limits.MaxMemoryBytes > 0 {
+		var total uint64
+		for _, rep := range r.replicas {
+			total += rep.config.MemoryLimitBytes
+		}
+		if total+cfg.MemoryLimitBytes > limits.MaxMemoryBytes {
+			return errors.New("zombied: host memory limit would be exceeded")
+		}
+	}
+
+	// Check aggregate CPU.
+	if limits.MaxCPUQuotaUsec > 0 {
+		var total uint64
+		for _, rep := range r.replicas {
+			total += rep.config.CPUQuotaUsec
+		}
+		if total+cfg.CPUQuotaUsec > limits.MaxCPUQuotaUsec {
+			return errors.New("zombied: host CPU limit would be exceeded")
+		}
+	}
+
+	return nil
+}
