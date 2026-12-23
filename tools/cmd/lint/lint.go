@@ -92,6 +92,10 @@ func discoverFiles(root string) ([]string, error) {
 		if info.IsDir() && rel == ".claude" {
 			return filepath.SkipDir
 		}
+		// Skip build directory (generated output).
+		if info.IsDir() && rel == "build" {
+			return filepath.SkipDir
+		}
 		// Skip directories themselves.
 		if info.IsDir() {
 			return nil

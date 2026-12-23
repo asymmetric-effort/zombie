@@ -4,90 +4,190 @@
  *
  * @brief C interface implementation for libcoffin.
  *
- * All functions are stubs that return COFFIN_ERR_INTERNAL until the
- * corresponding C++ components are implemented. No exception crosses
- * this interface.
+ * All functions delegate to the global ContainerManager instance. No
+ * exception crosses this interface; each C++ exception is converted
+ * into an error code.
  */
 
 #include "coffin/coffin.h"
+#include "coffin/container/ContainerManager.h"
+#include "coffin/common/exceptions/CoffinException.h"
+#include <cstring>
+#include <string>
+
+namespace {
+
+/**
+ * @name manager
+ * @brief Global ContainerManager singleton.
+ */
+coffin::container::ContainerManager& manager() {
+    static coffin::container::ContainerManager instance;
+    return instance;
+}
+
+/**
+ * @name copyToBuffer
+ * @brief Copy a string into a caller-supplied buffer, null-terminated.
+ * @param src Source string.
+ * @param out_buf Destination buffer.
+ * @param buf_len Size of the destination buffer.
+ * @return COFFIN_OK on success, COFFIN_ERR_INVALID_ARGUMENT if the buffer is too small.
+ */
+int copyToBuffer(const std::string& src, char* out_buf, int buf_len) {
+    if (buf_len <= 0 || out_buf == nullptr) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    if (static_cast<int>(src.size()) >= buf_len) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    std::memcpy(out_buf, src.data(), src.size());
+    out_buf[src.size()] = '\0';
+    return COFFIN_OK;
+}
+
+} // anonymous namespace
 
 extern "C" {
 
 /**
  * @name coffin_create
- * @brief Stub: create a container without starting its binary.
+ * @brief Create a container without starting its binary.
  * @param id Container identifier.
  * @param bundle_path Path to the OCI bundle directory.
- * @return COFFIN_ERR_INTERNAL (not yet implemented).
+ * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_create(const char* /*id*/, const char* /*bundle_path*/) {
-    return COFFIN_ERR_INTERNAL;
+int coffin_create(const char* id, const char* bundle_path) {
+    if (id == nullptr || bundle_path == nullptr) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    try {
+        manager().create(id, bundle_path);
+        return COFFIN_OK;
+    } catch (const coffin::CoffinException&) {
+        return COFFIN_ERR_INTERNAL;
+    }
 }
 
 /**
  * @name coffin_start
- * @brief Stub: start the binary in a previously created container.
+ * @brief Start the binary in a previously created container.
  * @param id Container identifier.
- * @return COFFIN_ERR_INTERNAL (not yet implemented).
+ * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_start(const char* /*id*/) {
-    return COFFIN_ERR_INTERNAL;
+int coffin_start(const char* id) {
+    if (id == nullptr) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    try {
+        manager().start(id);
+        return COFFIN_OK;
+    } catch (const coffin::CoffinException&) {
+        return COFFIN_ERR_INTERNAL;
+    }
 }
 
 /**
  * @name coffin_run
- * @brief Stub: create and start a container in one step.
+ * @brief Create and start a container in one step.
  * @param id Container identifier.
  * @param bundle_path Path to the OCI bundle directory.
- * @return COFFIN_ERR_INTERNAL (not yet implemented).
+ * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_run(const char* /*id*/, const char* /*bundle_path*/) {
-    return COFFIN_ERR_INTERNAL;
+int coffin_run(const char* id, const char* bundle_path) {
+    if (id == nullptr || bundle_path == nullptr) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    try {
+        manager().run(id, bundle_path);
+        return COFFIN_OK;
+    } catch (const coffin::CoffinException&) {
+        return COFFIN_ERR_INTERNAL;
+    }
 }
 
 /**
  * @name coffin_state
- * @brief Stub: report the state of a container.
+ * @brief Report the state of a container.
  * @param id Container identifier.
- * @param out_buf Buffer to receive the JSON state.
+ * @param out_buf Buffer to receive the state string.
  * @param buf_len Length of the output buffer.
- * @return COFFIN_ERR_INTERNAL (not yet implemented).
+ * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_state(const char* /*id*/, char* /*out_buf*/, int /*buf_len*/) {
-    return COFFIN_ERR_INTERNAL;
+int coffin_state(const char* id, char* out_buf, int buf_len) {
+    if (id == nullptr || out_buf == nullptr || buf_len <= 0) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    try {
+        std::string state = manager().state(id);
+        return copyToBuffer(state, out_buf, buf_len);
+    } catch (const coffin::CoffinException&) {
+        return COFFIN_ERR_INTERNAL;
+    }
 }
 
 /**
  * @name coffin_list
- * @brief Stub: list all containers.
- * @param out_buf Buffer to receive the JSON list.
+ * @brief List all containers.
+ * @param out_buf Buffer to receive the newline-separated list of container IDs.
  * @param buf_len Length of the output buffer.
- * @return COFFIN_ERR_INTERNAL (not yet implemented).
+ * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_list(char* /*out_buf*/, int /*buf_len*/) {
-    return COFFIN_ERR_INTERNAL;
+int coffin_list(char* out_buf, int buf_len) {
+    if (out_buf == nullptr || buf_len <= 0) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    try {
+        auto ids = manager().list();
+        std::string result;
+        for (size_t i = 0; i < ids.size(); ++i) {
+            if (i > 0) {
+                result += '\n';
+            }
+            result += ids[i];
+        }
+        return copyToBuffer(result, out_buf, buf_len);
+    } catch (const coffin::CoffinException&) {
+        return COFFIN_ERR_INTERNAL;
+    }
 }
 
 /**
  * @name coffin_kill
- * @brief Stub: send a signal to a container.
+ * @brief Send a signal to a container.
  * @param id Container identifier.
  * @param signal Signal number to send.
- * @return COFFIN_ERR_INTERNAL (not yet implemented).
+ * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_kill(const char* /*id*/, int /*signal*/) {
-    return COFFIN_ERR_INTERNAL;
+int coffin_kill(const char* id, int signal) {
+    if (id == nullptr) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    try {
+        manager().kill(id, signal);
+        return COFFIN_OK;
+    } catch (const coffin::CoffinException&) {
+        return COFFIN_ERR_INTERNAL;
+    }
 }
 
 /**
  * @name coffin_delete
- * @brief Stub: remove a container and all of its resources.
+ * @brief Remove a container and all of its resources.
  * @param id Container identifier.
  * @param force Non-zero to also stop a running container.
- * @return COFFIN_ERR_INTERNAL (not yet implemented).
+ * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_delete(const char* /*id*/, int /*force*/) {
-    return COFFIN_ERR_INTERNAL;
+int coffin_delete(const char* id, int force) {
+    if (id == nullptr) {
+        return COFFIN_ERR_INVALID_ARGUMENT;
+    }
+    try {
+        manager().remove(id, force != 0);
+        return COFFIN_OK;
+    } catch (const coffin::CoffinException&) {
+        return COFFIN_ERR_INTERNAL;
+    }
 }
 
 } // extern "C"
