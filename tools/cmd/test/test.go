@@ -6,7 +6,6 @@
 package test
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -155,19 +154,4 @@ func isTestBinary(name string) bool {
 		return true
 	}
 	return false
-}
-
-// isELF checks if a file starts with the ELF magic number.
-func isELF(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-
-	var buf [4]byte
-	if _, err := f.Read(buf[:]); err != nil {
-		return false
-	}
-	return bytes.Equal(buf[:], []byte{0x7f, 'E', 'L', 'F'})
 }
