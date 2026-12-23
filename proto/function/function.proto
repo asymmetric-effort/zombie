@@ -1,0 +1,21 @@
+syntax = "proto3";
+package zombie.function;
+option go_package = "github.com/asymmetric-effort/zombie/proto/function";
+
+// FunctionRequest is the message a caller sends to invoke another function.
+message FunctionRequest {
+  bytes function_name = 1;
+  bytes payload = 2;
+}
+
+// FunctionResponse is the message a called function returns.
+message FunctionResponse {
+  bytes payload = 1;
+}
+
+// FunctionError carries error details between functions, compatible with gRPC status.
+message FunctionError {
+  int32 code = 1;
+  string message = 2;
+  bytes details = 3;
+}
