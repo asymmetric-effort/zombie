@@ -26,6 +26,9 @@ profile.cov
 go.work
 go.work.sum
 
+# Build output (top-level only)
+/build/
+
 # env file
 .env
 
