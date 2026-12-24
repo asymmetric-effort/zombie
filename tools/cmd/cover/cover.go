@@ -14,6 +14,29 @@ import (
 	"strings"
 )
 
+// CmdRunner executes an external command and returns stdout, stderr, and error.
+type CmdRunner func(dir string, name string, args ...string) (stdout []byte, stderr []byte, err error)
+
+// defaultCoverCmdRunner is the production runner.
+func defaultCoverCmdRunner(dir string, name string, args ...string) ([]byte, []byte, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	var stdoutBuf, stderrBuf bytes.Buffer
+	cmd.Stdout = &stdoutBuf
+	cmd.Stderr = &stderrBuf
+	err := cmd.Run()
+	return stdoutBuf.Bytes(), stderrBuf.Bytes(), err
+}
+
+// coverCmdRunner is the runner used by all cover functions.
+var coverCmdRunner CmdRunner = defaultCoverCmdRunner
+
+// LookPathFunc checks whether a program exists in PATH.
+type LookPathFunc func(name string) (string, error)
+
+// coverLookPath checks for coverage tools.
+var coverLookPath LookPathFunc = exec.LookPath
+
 // minCoverage is the minimum acceptable coverage percentage.
 const minCoverage = 98.0
 
@@ -80,11 +103,8 @@ func runGoCoverage(root string) (float64, bool, error) {
 	args := []string{"test", "-coverprofile=" + coverFile, "-covermode=atomic"}
 	args = append(args, pkgs...)
 
-	cmd := exec.Command("go", args...)
-	cmd.Dir = root
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	_, _, err = coverCmdRunner(root, "go", args...)
+	if err != nil {
 		return 0, true, fmt.Errorf("go test with coverage: %w", err)
 	}
 
@@ -100,17 +120,13 @@ func runGoCoverage(root string) (float64, bool, error) {
 // packagesWithTests returns a list of Go packages in the repository that
 // contain at least one _test.go file.
 func packagesWithTests(root string) ([]string, error) {
-	cmd := exec.Command("go", "list", "./...")
-	cmd.Dir = root
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	stdout, _, err := coverCmdRunner(root, "go", "list", "./...")
+	if err != nil {
 		return nil, fmt.Errorf("go list: %w", err)
 	}
 
 	var pkgs []string
-	scanner := bufio.NewScanner(&out)
+	scanner := bufio.NewScanner(bytes.NewReader(stdout))
 	for scanner.Scan() {
 		pkg := strings.TrimSpace(scanner.Text())
 		if pkg == "" {
@@ -221,8 +237,8 @@ func runCppCoverage(root string) (float64, bool, error) {
 	fmt.Fprintln(os.Stdout, "cover: checking for c++ coverage tools")
 
 	// Check for gcov or llvm-cov.
-	gcovPath, _ := exec.LookPath("gcov")
-	llvmCovPath, _ := exec.LookPath("llvm-cov")
+	gcovPath, _ := coverLookPath("gcov")
+	llvmCovPath, _ := coverLookPath("llvm-cov")
 
 	if gcovPath == "" && llvmCovPath == "" {
 		fmt.Fprintln(os.Stderr, "cover: warning: neither gcov nor llvm-cov found, skipping c++ coverage")
@@ -325,18 +341,13 @@ func collectGcovCoverage(buildDir, gcovPath string) (float64, error) {
 
 	var totalLines, coveredLines int
 	for _, gcdaFile := range gcdaFiles {
-		args := []string{"-n", gcdaFile}
-		cmd := exec.Command(gcovPath, args...)
-		cmd.Dir = buildDir
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
+		stdout, _, err := coverCmdRunner(buildDir, gcovPath, "-n", gcdaFile)
+		if err != nil {
 			continue
 		}
 
 		// Parse gcov summary output for line coverage.
-		t, c := parseGcovOutput(out.String())
+		t, c := parseGcovOutput(string(stdout))
 		totalLines += t
 		coveredLines += c
 	}
@@ -404,9 +415,8 @@ func collectLlvmCovCoverage(buildDir, llvmCovPath string) (float64, error) {
 	mergeArgs := []string{"profdata", "merge", "-sparse", "-o", profData}
 	mergeArgs = append(mergeArgs, profFiles...)
 
-	mergeCmd := exec.Command("llvm-profdata", mergeArgs...)
-	mergeCmd.Stderr = os.Stderr
-	if err := mergeCmd.Run(); err != nil {
+	_, _, err := coverCmdRunner("", "llvm-profdata", mergeArgs...)
+	if err != nil {
 		return 0, fmt.Errorf("llvm-profdata merge: %w", err)
 	}
 
@@ -436,16 +446,13 @@ func collectLlvmCovCoverage(buildDir, llvmCovPath string) (float64, error) {
 		reportArgs = append(reportArgs, "-object", bin)
 	}
 
-	reportCmd := exec.Command(llvmCovPath, reportArgs...)
-	var out bytes.Buffer
-	reportCmd.Stdout = &out
-	reportCmd.Stderr = os.Stderr
-	if err := reportCmd.Run(); err != nil {
+	stdout, _, err := coverCmdRunner("", llvmCovPath, reportArgs...)
+	if err != nil {
 		return 0, fmt.Errorf("llvm-cov report: %w", err)
 	}
 
 	// Parse the TOTAL line from llvm-cov report.
-	return parseLlvmCovReport(out.String()), nil
+	return parseLlvmCovReport(string(stdout)), nil
 }
 
 // parseLlvmCovReport extracts the region coverage percentage from the TOTAL

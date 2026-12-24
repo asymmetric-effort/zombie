@@ -12,6 +12,23 @@ import (
 	"path/filepath"
 )
 
+// CmdRunner executes an external command and returns any error.
+type CmdRunner func(dir string, env []string, name string, args ...string) error
+
+// defaultE2ECmdRunner is the production runner.
+func defaultE2ECmdRunner(dir string, env []string, name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), env...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+// e2eCmdRunner is the runner used by e2e tests.
+// Tests replace this with a mock.
+var e2eCmdRunner CmdRunner = defaultE2ECmdRunner
+
 // Run executes end-to-end tests.  root is the repository root directory.
 func Run(root string) error {
 	buildBinDir := filepath.Join(root, "build", "bin")
@@ -37,12 +54,8 @@ func Run(root string) error {
 
 	fmt.Fprintln(os.Stdout, "e2e: running end-to-end tests")
 
-	cmd := exec.Command("go", "test", "-v", "-tags", "e2e", "./test/e2e/...")
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(), "ZOMBIE_BUILD_DIR="+buildBinDir)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	env := []string{"ZOMBIE_BUILD_DIR=" + buildBinDir}
+	if err := e2eCmdRunner(root, env, "go", "test", "-v", "-tags", "e2e", "./test/e2e/..."); err != nil {
 		return fmt.Errorf("e2e tests failed: %w", err)
 	}
 

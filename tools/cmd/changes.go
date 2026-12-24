@@ -2,8 +2,6 @@ package cmd
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/asymmetric-effort/zombie/tools/cmd/changes"
 )
@@ -25,20 +23,9 @@ func runChanges(args []string) error {
 
 	commit := args[0]
 
-	// Find the repository root by looking for go.mod.
-	dir, err := os.Getwd()
+	dir, err := findRootFunc()
 	if err != nil {
 		return err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return os.ErrNotExist
-		}
-		dir = parent
 	}
 
 	return changes.Run(dir, commit)

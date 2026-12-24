@@ -1,8 +1,10 @@
 package test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -122,35 +124,6 @@ func TestHasCtestWithFile(t *testing.T) {
 	_ = hasCtest(dir)
 }
 
-// TestRunGoTestsInEmptyRepo verifies graceful error for empty repo.
-func TestRunGoTestsInEmptyRepo(t *testing.T) {
-	dir := t.TempDir()
-	// No go.mod, so go test will fail.
-	err := runGoTests(dir)
-	if err == nil {
-		t.Error("expected error for repo without go.mod")
-	}
-}
-
-// TestRunCppTestsNoBuild verifies graceful skip when no build dir.
-func TestRunCppTestsNoBuild(t *testing.T) {
-	dir := t.TempDir()
-	err := runCppTests(dir)
-	if err != nil {
-		t.Errorf("expected nil (skip), got: %v", err)
-	}
-}
-
-// TestRunReturnsErrorOnGoTestFailure verifies Run reports go test failures.
-func TestRunReturnsErrorOnGoTestFailure(t *testing.T) {
-	dir := t.TempDir()
-	// No go.mod, so go tests will fail.
-	err := Run(dir)
-	if err == nil {
-		t.Error("expected error")
-	}
-}
-
 // TestFindTestBinariesAllTypes verifies all naming conventions.
 func TestFindTestBinariesAllTypes(t *testing.T) {
 	dir := t.TempDir()
@@ -169,5 +142,355 @@ func TestFindTestBinariesAllTypes(t *testing.T) {
 	bins := findTestBinaries(dir)
 	if len(bins) != 4 {
 		t.Errorf("expected 4 binaries, got %d", len(bins))
+	}
+}
+
+// --- Mock-based tests ---
+
+// TestRunGoTestsMocked verifies runGoTests with mock runner.
+func TestRunGoTestsMocked(t *testing.T) {
+	orig := testCmdRunner
+	defer func() { testCmdRunner = orig }()
+
+	testCmdRunner = func(dir string, name string, args ...string) error {
+		return nil
+	}
+	err := runGoTests("/tmp")
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunGoTestsMockedError verifies runGoTests error handling.
+func TestRunGoTestsMockedError(t *testing.T) {
+	orig := testCmdRunner
+	defer func() { testCmdRunner = orig }()
+
+	testCmdRunner = func(dir string, name string, args ...string) error {
+		return fmt.Errorf("test failure")
+	}
+	err := runGoTests("/tmp")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestRunCppTestsWithCtest verifies ctest path.
+func TestRunCppTestsWithCtest(t *testing.T) {
+	origRunner := testCmdRunner
+	origLook := testLookPath
+	defer func() {
+		testCmdRunner = origRunner
+		testLookPath = origLook
+	}()
+
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(buildDir, "CTestTestfile.cmake"), []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	testLookPath = func(name string) (string, error) {
+		return "/usr/bin/ctest", nil
+	}
+	testCmdRunner = func(d string, name string, args ...string) error {
+		return nil
+	}
+
+	err := runCppTests(dir)
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunCppTestsCtestFails verifies ctest failure handling.
+func TestRunCppTestsCtestFails(t *testing.T) {
+	origRunner := testCmdRunner
+	origLook := testLookPath
+	defer func() {
+		testCmdRunner = origRunner
+		testLookPath = origLook
+	}()
+
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(buildDir, "CTestTestfile.cmake"), []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	testLookPath = func(name string) (string, error) {
+		return "/usr/bin/ctest", nil
+	}
+	testCmdRunner = func(d string, name string, args ...string) error {
+		return fmt.Errorf("ctest failed")
+	}
+
+	err := runCppTests(dir)
+	if err == nil {
+		t.Error("expected error")
+	}
+	if !strings.Contains(err.Error(), "ctest") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunCppTestsDirectBinaries verifies direct binary execution.
+func TestRunCppTestsDirectBinaries(t *testing.T) {
+	origRunner := testCmdRunner
+	origLook := testLookPath
+	defer func() {
+		testCmdRunner = origRunner
+		testLookPath = origLook
+	}()
+
+	testLookPath = func(name string) (string, error) {
+		return "", fmt.Errorf("not found")
+	}
+
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(buildDir, "test_foo"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	testCmdRunner = func(d string, name string, args ...string) error {
+		return nil
+	}
+
+	err := runCppTests(dir)
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunCppTestsDirectBinariesFail verifies direct binary execution failure.
+func TestRunCppTestsDirectBinariesFail(t *testing.T) {
+	origRunner := testCmdRunner
+	origLook := testLookPath
+	defer func() {
+		testCmdRunner = origRunner
+		testLookPath = origLook
+	}()
+
+	testLookPath = func(name string) (string, error) {
+		return "", fmt.Errorf("not found")
+	}
+
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(buildDir, "test_foo"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	testCmdRunner = func(d string, name string, args ...string) error {
+		return fmt.Errorf("binary crashed")
+	}
+
+	err := runCppTests(dir)
+	if err == nil {
+		t.Error("expected error")
+	}
+	if !strings.Contains(err.Error(), "c++ test binaries failed") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunCppTestsNoBinaries verifies graceful skip when no binaries found.
+func TestRunCppTestsNoBinaries(t *testing.T) {
+	origLook := testLookPath
+	defer func() { testLookPath = origLook }()
+
+	testLookPath = func(name string) (string, error) {
+		return "", fmt.Errorf("not found")
+	}
+
+	dir := t.TempDir()
+	err := runCppTests(dir)
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunMockedAllPass verifies Run when all tests pass.
+func TestRunMockedAllPass(t *testing.T) {
+	origRunner := testCmdRunner
+	origLook := testLookPath
+	defer func() {
+		testCmdRunner = origRunner
+		testLookPath = origLook
+	}()
+
+	testCmdRunner = func(dir string, name string, args ...string) error {
+		return nil
+	}
+	testLookPath = func(name string) (string, error) {
+		return "", fmt.Errorf("not found")
+	}
+
+	dir := t.TempDir()
+	err := Run(dir)
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunMockedGoFails verifies Run when Go tests fail.
+func TestRunMockedGoFails(t *testing.T) {
+	origRunner := testCmdRunner
+	origLook := testLookPath
+	defer func() {
+		testCmdRunner = origRunner
+		testLookPath = origLook
+	}()
+
+	testCmdRunner = func(dir string, name string, args ...string) error {
+		if name == "go" {
+			return fmt.Errorf("test failure")
+		}
+		return nil
+	}
+	testLookPath = func(name string) (string, error) {
+		return "", fmt.Errorf("not found")
+	}
+
+	dir := t.TempDir()
+	err := Run(dir)
+	if err == nil {
+		t.Error("expected error")
+	}
+	if !strings.Contains(err.Error(), "one or more test suites failed") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunMockedCppFails verifies Run when C++ tests fail.
+func TestRunMockedCppFails(t *testing.T) {
+	origRunner := testCmdRunner
+	origLook := testLookPath
+	defer func() {
+		testCmdRunner = origRunner
+		testLookPath = origLook
+	}()
+
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(buildDir, "test_foo"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	callNum := 0
+	testCmdRunner = func(d string, name string, args ...string) error {
+		callNum++
+		if name == "go" {
+			return nil
+		}
+		// C++ binary fails.
+		return fmt.Errorf("cpp test failed")
+	}
+	testLookPath = func(name string) (string, error) {
+		return "", fmt.Errorf("not found")
+	}
+
+	err := Run(dir)
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestRunMockedBothFail verifies Run when both suites fail.
+func TestRunMockedBothFail(t *testing.T) {
+	origRunner := testCmdRunner
+	origLook := testLookPath
+	defer func() {
+		testCmdRunner = origRunner
+		testLookPath = origLook
+	}()
+
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(buildDir, "test_foo"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	testCmdRunner = func(d string, name string, args ...string) error {
+		return fmt.Errorf("failed")
+	}
+	testLookPath = func(name string) (string, error) {
+		return "", fmt.Errorf("not found")
+	}
+
+	err := Run(dir)
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestHasCtestMocked verifies hasCtest with mock lookpath.
+func TestHasCtestMocked(t *testing.T) {
+	origLook := testLookPath
+	defer func() { testLookPath = origLook }()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "CTestTestfile.cmake"), []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	testLookPath = func(name string) (string, error) {
+		return "/usr/bin/ctest", nil
+	}
+	if !hasCtest(dir) {
+		t.Error("expected true when ctest found and CTestTestfile.cmake exists")
+	}
+}
+
+// TestHasCtestMockedNotOnPath verifies hasCtest when ctest not on PATH.
+func TestHasCtestMockedNotOnPath(t *testing.T) {
+	origLook := testLookPath
+	defer func() { testLookPath = origLook }()
+
+	testLookPath = func(name string) (string, error) {
+		return "", fmt.Errorf("not found")
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "CTestTestfile.cmake"), []byte("test"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if hasCtest(dir) {
+		t.Error("expected false when ctest not on PATH")
+	}
+}
+
+// TestDefaultTestCmdRunnerError verifies the default runner.
+func TestDefaultTestCmdRunnerError(t *testing.T) {
+	err := defaultTestCmdRunner("", "nonexistent-command-xyz-123")
+	if err == nil {
+		t.Error("expected error for nonexistent command")
+	}
+}
+
+// TestDefaultTestCmdRunnerSuccess verifies the default runner with true.
+func TestDefaultTestCmdRunnerSuccess(t *testing.T) {
+	err := defaultTestCmdRunner("", "true")
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
 	}
 }

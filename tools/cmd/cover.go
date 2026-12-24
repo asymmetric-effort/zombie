@@ -1,9 +1,6 @@
 package cmd
 
 import (
-	"os"
-	"path/filepath"
-
 	"github.com/asymmetric-effort/zombie/tools/cmd/cover"
 )
 
@@ -18,20 +15,9 @@ func init() {
 
 // runCover discovers the repository root and delegates to the cover package.
 func runCover(_ []string) error {
-	// Find the repository root by looking for go.mod.
-	dir, err := os.Getwd()
+	dir, err := findRootFunc()
 	if err != nil {
 		return err
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return os.ErrNotExist
-		}
-		dir = parent
 	}
 	return cover.Run(dir)
 }

@@ -1,11 +1,12 @@
 package lint
 
 import (
-	"bytes"
 	"fmt"
-	"os/exec"
 	"strings"
 )
+
+// goCmdRunner is the CmdRunner used by the Go checker.
+var goCmdRunner CmdRunner = defaultCmdRunner
 
 // checkGo runs gofmt -l and go vet on the repository.
 func checkGo(root string, files []string) []Failure {
@@ -33,9 +34,7 @@ func checkGo(root string, files []string) []Failure {
 
 // runGofmt runs gofmt -l on root and returns a failure per unformatted file.
 func runGofmt(root string) []Failure {
-	cmd := exec.Command("gofmt", "-l", ".")
-	cmd.Dir = root
-	out, err := cmd.Output()
+	stdout, _, err := goCmdRunner(root, "gofmt", "-l", ".")
 	if err != nil {
 		return []Failure{{
 			File:    ".",
@@ -43,7 +42,7 @@ func runGofmt(root string) []Failure {
 		}}
 	}
 	var failures []Failure
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(string(stdout)), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -58,16 +57,12 @@ func runGofmt(root string) []Failure {
 
 // runGoVet runs go vet ./... and returns a failure per diagnostic.
 func runGoVet(root string) []Failure {
-	cmd := exec.Command("go", "vet", "./...")
-	cmd.Dir = root
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	err := cmd.Run()
+	_, stderr, err := goCmdRunner(root, "go", "vet", "./...")
 	if err == nil {
 		return nil
 	}
 	var failures []Failure
-	for _, line := range strings.Split(stderr.String(), "\n") {
+	for _, line := range strings.Split(string(stderr), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

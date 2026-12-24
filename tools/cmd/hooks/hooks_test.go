@@ -1,8 +1,10 @@
 package hooks
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -55,5 +57,77 @@ func TestHookDestinationPath(t *testing.T) {
 	got := filepath.Join(root, ".git", "hooks", "pre-commit")
 	if got != expected {
 		t.Errorf("path = %q, want %q", got, expected)
+	}
+}
+
+// TestRunMockedSuccess verifies Run succeeds with a mock runner.
+func TestRunMockedSuccess(t *testing.T) {
+	orig := hooksCmdRunner
+	defer func() { hooksCmdRunner = orig }()
+
+	hooksCmdRunner = func(dir string, name string, args ...string) error {
+		return nil
+	}
+
+	dir := t.TempDir()
+	gitDir := filepath.Join(dir, ".git")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	err := Run(dir)
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunMockedBuildError verifies Run returns error on build failure.
+func TestRunMockedBuildError(t *testing.T) {
+	orig := hooksCmdRunner
+	defer func() { hooksCmdRunner = orig }()
+
+	hooksCmdRunner = func(dir string, name string, args ...string) error {
+		return fmt.Errorf("compile error")
+	}
+
+	dir := t.TempDir()
+	gitDir := filepath.Join(dir, ".git")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	err := Run(dir)
+	if err == nil {
+		t.Error("expected error")
+	}
+	if !strings.Contains(err.Error(), "building pre-commit hook") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunMkdirError verifies Run handles directory creation failure.
+func TestRunMkdirError(t *testing.T) {
+	err := Run("/dev/null/impossible")
+	if err == nil {
+		t.Error("expected error")
+	}
+	if !strings.Contains(err.Error(), "creating hooks directory") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestDefaultCmdRunnerError verifies the default runner with bad command.
+func TestDefaultCmdRunnerError(t *testing.T) {
+	err := defaultCmdRunner("", "nonexistent-command-xyz-123")
+	if err == nil {
+		t.Error("expected error for nonexistent command")
+	}
+}
+
+// TestDefaultCmdRunnerSuccess verifies the default runner with true.
+func TestDefaultCmdRunnerSuccess(t *testing.T) {
+	err := defaultCmdRunner("", "true")
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
 	}
 }

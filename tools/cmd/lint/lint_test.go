@@ -1,6 +1,7 @@
 package lint
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1141,5 +1142,255 @@ func TestSingleLineRequire(t *testing.T) {
 	failures := checkLicenses(dir, []string{"go.mod"})
 	if len(failures) != 0 {
 		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
+	}
+}
+
+// TestRunClangTidyMock verifies clang-tidy parsing via mock runner.
+func TestRunClangTidyMock(t *testing.T) {
+	orig := cppCmdRunner
+	defer func() { cppCmdRunner = orig }()
+	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
+		return []byte("main.cpp:10:5: error: some issue\n"), nil, fmt.Errorf("exit 1")
+	}
+	failures := runClangTidy("/tmp", []string{"main.cpp"})
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure, got %d: %v", len(failures), failures)
+	}
+}
+
+// TestRunClangTidyMockSuccess verifies no failures on success.
+func TestRunClangTidyMockSuccess(t *testing.T) {
+	orig := cppCmdRunner
+	defer func() { cppCmdRunner = orig }()
+	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
+	failures := runClangTidy("/tmp", []string{"main.cpp"})
+	if len(failures) != 0 {
+		t.Errorf("expected 0 failures, got %d", len(failures))
+	}
+}
+
+// TestRunClangTidySkipsHeaders verifies header files are skipped.
+func TestRunClangTidySkipsHeaders(t *testing.T) {
+	orig := cppCmdRunner
+	defer func() { cppCmdRunner = orig }()
+	called := false
+	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { called = true; return nil, nil, nil }
+	_ = runClangTidy("/tmp", []string{"header.h", "another.hpp"})
+	if called {
+		t.Error("runner should not be called for header files")
+	}
+}
+
+// TestRunClangTidyFiltersPrefixLines verifies that prefix lines are filtered.
+func TestRunClangTidyFiltersPrefixLines(t *testing.T) {
+	orig := cppCmdRunner
+	defer func() { cppCmdRunner = orig }()
+	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
+		return []byte("clang-tidy version info\nreal error here\n"), nil, fmt.Errorf("exit 1")
+	}
+	failures := runClangTidy("/tmp", []string{"main.cpp"})
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure, got %d: %v", len(failures), failures)
+	}
+}
+
+// TestRunCppcheckMock verifies cppcheck parsing via mock runner.
+func TestRunCppcheckMock(t *testing.T) {
+	orig := cppCmdRunner
+	defer func() { cppCmdRunner = orig }()
+	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
+		return nil, []byte("[main.cpp:5]: (error) Memory leak\n"), nil
+	}
+	failures := runCppcheck("/tmp", []string{"main.cpp"})
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure, got %d: %v", len(failures), failures)
+	}
+}
+
+// TestRunCppcheckMockClean verifies no failures when cppcheck has no output.
+func TestRunCppcheckMockClean(t *testing.T) {
+	orig := cppCmdRunner
+	defer func() { cppCmdRunner = orig }()
+	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
+	failures := runCppcheck("/tmp", []string{"main.cpp"})
+	if len(failures) != 0 {
+		t.Errorf("expected 0 failures, got %d", len(failures))
+	}
+}
+
+// TestCheckCppToolsFound verifies checkCpp dispatches when tools are found.
+func TestCheckCppToolsFound(t *testing.T) {
+	origLook := cppLookPath
+	origRun := cppCmdRunner
+	defer func() { cppLookPath = origLook; cppCmdRunner = origRun }()
+	cppLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
+	failures := checkCpp("/tmp", []string{"main.cpp"})
+	if len(failures) != 0 {
+		t.Errorf("expected 0 failures, got %d", len(failures))
+	}
+}
+
+// TestCheckCppMixedToolAvailability verifies mixed tool availability.
+func TestCheckCppMixedToolAvailability(t *testing.T) {
+	origLook := cppLookPath
+	origRun := cppCmdRunner
+	defer func() { cppLookPath = origLook; cppCmdRunner = origRun }()
+	cppLookPath = func(name string) (string, error) {
+		if name == "clang-tidy" {
+			return "/usr/bin/clang-tidy", nil
+		}
+		return "", fmt.Errorf("not found")
+	}
+	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
+	failures := checkCpp("/tmp", []string{"main.cpp"})
+	if len(failures) != 0 {
+		t.Errorf("expected 0 failures, got %d", len(failures))
+	}
+}
+
+// TestRunProtocMock verifies protoc parsing via mock runner.
+func TestRunProtocMock(t *testing.T) {
+	orig := protocCmdRunner
+	defer func() { protocCmdRunner = orig }()
+	protocCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
+		return []byte("test.proto:1:1: Expected top-level statement\n"), nil, fmt.Errorf("exit 1")
+	}
+	failures := runProtoc("/tmp", []string{"test.proto"})
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure, got %d: %v", len(failures), failures)
+	}
+}
+
+// TestRunProtocMockSuccess verifies no failures on clean protoc run.
+func TestRunProtocMockSuccess(t *testing.T) {
+	orig := protocCmdRunner
+	defer func() { protocCmdRunner = orig }()
+	protocCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
+	failures := runProtoc("/tmp", []string{"test.proto"})
+	if len(failures) != 0 {
+		t.Errorf("expected 0 failures, got %d", len(failures))
+	}
+}
+
+// TestCheckProtobufWithProtocFound verifies protoc branch when tool is found.
+func TestCheckProtobufWithProtocFound(t *testing.T) {
+	origLook := protocLookPath
+	origRun := protocCmdRunner
+	defer func() { protocLookPath = origLook; protocCmdRunner = origRun }()
+	dir := t.TempDir()
+	content := "syntax = \"proto3\";\npackage test;\nmessage Msg { string name = 1; }\n"
+	if err := os.WriteFile(filepath.Join(dir, "test.proto"), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	protocLookPath = func(name string) (string, error) { return "/usr/bin/protoc", nil }
+	protocCmdRunner = func(d, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
+	failures := checkProtobuf(dir, []string{"test.proto"})
+	if len(failures) != 0 {
+		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
+	}
+}
+
+// TestRunGofmtMockError verifies gofmt error handling.
+func TestRunGofmtMockError(t *testing.T) {
+	orig := goCmdRunner
+	defer func() { goCmdRunner = orig }()
+	goCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
+		if name == "gofmt" {
+			return nil, nil, fmt.Errorf("gofmt crashed")
+		}
+		return nil, nil, nil
+	}
+	failures := runGofmt("/tmp")
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure, got %d", len(failures))
+	}
+}
+
+// TestRunGoVetMockError verifies go vet error handling.
+func TestRunGoVetMockError(t *testing.T) {
+	orig := goCmdRunner
+	defer func() { goCmdRunner = orig }()
+	goCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
+		if name == "go" {
+			return nil, []byte("main.go:5:3: bad thing\n"), fmt.Errorf("exit 1")
+		}
+		return nil, nil, nil
+	}
+	failures := runGoVet("/tmp")
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure, got %d: %v", len(failures), failures)
+	}
+}
+
+// TestDiscoverFilesWalkError verifies error propagation from filepath.Walk.
+func TestDiscoverFilesWalkError(t *testing.T) {
+	_, err := discoverFiles("/nonexistent/path/that/does/not/exist")
+	if err == nil {
+		t.Error("expected error for nonexistent root")
+	}
+}
+
+// TestRunDiscoverFilesError verifies Run returns error when discoverFiles fails.
+func TestRunDiscoverFilesError(t *testing.T) {
+	err := Run("/nonexistent/path/that/does/not/exist")
+	if err == nil {
+		t.Error("expected error for nonexistent root")
+	}
+}
+
+// TestCheckRestrictionsAllShebangs verifies detection of all shebang variants.
+func TestCheckRestrictionsAllShebangs(t *testing.T) {
+	dir := t.TempDir()
+	shebangs := []string{
+		"#!/bin/bash\n", "#!/bin/sh\n", "#!/usr/bin/env bash\n", "#!/usr/bin/env sh\n",
+		"#!/bin/zsh\n", "#!/usr/bin/env zsh\n", "#!/usr/bin/env python3\n",
+		"#!/usr/bin/python3\n", "#!/usr/bin/env perl\n", "#!/usr/bin/perl\n",
+	}
+	for i, s := range shebangs {
+		name := fmt.Sprintf("tool%d", i)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(s+"content"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		failures := checkRestrictions(dir, []string{name})
+		if len(failures) != 1 {
+			t.Errorf("shebang %q: expected 1 failure, got %d", s, len(failures))
+		}
+	}
+}
+
+// TestCheckRestrictionsGNUmakefile verifies GNUmakefile detection.
+func TestCheckRestrictionsGNUmakefile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "GNUmakefile"), []byte("all:"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failures := checkRestrictions(dir, []string{"GNUmakefile"})
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure, got %d", len(failures))
+	}
+}
+
+// TestCheckRestrictionsMakefileLower verifies lowercase makefile detection.
+func TestCheckRestrictionsMakefileLower(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "makefile"), []byte("all:"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failures := checkRestrictions(dir, []string{"makefile"})
+	if len(failures) != 1 {
+		t.Fatalf("expected 1 failure, got %d", len(failures))
+	}
+}
+
+// TestCheckRestrictionsShortFile verifies files too short for shebang detection.
+func TestCheckRestrictionsShortFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "x"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failures := checkRestrictions(dir, []string{"x"})
+	if len(failures) != 0 {
+		t.Errorf("expected 0 failures, got %d", len(failures))
 	}
 }

@@ -8,6 +8,31 @@ import (
 	"strings"
 )
 
+// CmdRunner executes an external command and returns combined
+// stdout, stderr, and any error.
+type CmdRunner func(dir string, name string, args ...string) (stdout []byte, stderr []byte, err error)
+
+// defaultCmdRunner is the production CmdRunner that delegates to exec.Command.
+func defaultCmdRunner(dir string, name string, args ...string) ([]byte, []byte, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	var stderrBuf bytes.Buffer
+	cmd.Stderr = &stderrBuf
+	out, err := cmd.Output()
+	return out, stderrBuf.Bytes(), err
+}
+
+// LookPathFunc checks whether a program exists in PATH.
+type LookPathFunc func(name string) (string, error)
+
+// cppLookPath is the function used to check for C++ tools.
+// Tests replace this to control behaviour.
+var cppLookPath LookPathFunc = exec.LookPath
+
+// cppCmdRunner is the CmdRunner used by the C++ checker.
+// Tests replace this with a mock.
+var cppCmdRunner CmdRunner = defaultCmdRunner
+
 // checkCpp runs clang-tidy and cppcheck on C++ source files.
 // It skips silently when no C++ files exist.  When tools are not
 // installed it emits a warning on stderr and skips.
@@ -25,14 +50,14 @@ func checkCpp(root string, files []string) []Failure {
 	var failures []Failure
 
 	// clang-tidy
-	if _, err := exec.LookPath("clang-tidy"); err != nil {
+	if _, err := cppLookPath("clang-tidy"); err != nil {
 		fmt.Fprintln(os.Stderr, "lint: warning: clang-tidy not found, skipping C++ tidy checks")
 	} else {
 		failures = append(failures, runClangTidy(root, cppFiles)...)
 	}
 
 	// cppcheck
-	if _, err := exec.LookPath("cppcheck"); err != nil {
+	if _, err := cppLookPath("cppcheck"); err != nil {
 		fmt.Fprintln(os.Stderr, "lint: warning: cppcheck not found, skipping C++ static analysis")
 	} else {
 		failures = append(failures, runCppcheck(root, cppFiles)...)
@@ -50,13 +75,9 @@ func runClangTidy(root string, files []string) []Failure {
 			continue
 		}
 		args := []string{f, "--", "-std=c++23"}
-		cmd := exec.Command("clang-tidy", args...)
-		cmd.Dir = root
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		out, err := cmd.Output()
+		out, stderr, err := cppCmdRunner(root, "clang-tidy", args...)
 		if err != nil {
-			combined := string(out) + stderr.String()
+			combined := string(out) + string(stderr)
 			for _, line := range strings.Split(combined, "\n") {
 				line = strings.TrimSpace(line)
 				if line == "" || strings.HasPrefix(line, "clang-tidy") {
@@ -75,13 +96,9 @@ func runClangTidy(root string, files []string) []Failure {
 // runCppcheck runs cppcheck on all C++ files.
 func runCppcheck(root string, files []string) []Failure {
 	args := append([]string{"--enable=all", "--error-exitcode=1", "--quiet"}, files...)
-	cmd := exec.Command("cppcheck", args...)
-	cmd.Dir = root
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	_ = cmd.Run()
+	_, stderr, _ := cppCmdRunner(root, "cppcheck", args...)
 	var failures []Failure
-	for _, line := range strings.Split(stderr.String(), "\n") {
+	for _, line := range strings.Split(string(stderr), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

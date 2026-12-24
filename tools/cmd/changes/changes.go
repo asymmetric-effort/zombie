@@ -11,6 +11,19 @@ import (
 	"strings"
 )
 
+// GitDiffFunc returns changed file names between commit and HEAD.
+type GitDiffFunc func(root, commit string) ([]byte, error)
+
+// gitDiffRunner is the function used to get changed files.
+var gitDiffRunner GitDiffFunc = defaultGitDiff
+
+// defaultGitDiff executes git diff --name-only.
+func defaultGitDiff(root, commit string) ([]byte, error) {
+	cmd := exec.Command("git", "diff", "--name-only", commit, "HEAD")
+	cmd.Dir = root
+	return cmd.Output()
+}
+
 // Stage represents a CI stage that needs to run.
 type Stage struct {
 	// Name is the human-readable stage name.
@@ -46,9 +59,7 @@ func Run(root string, commit string) error {
 
 // changedFiles returns the list of files changed between commit and HEAD.
 func changedFiles(root string, commit string) ([]string, error) {
-	cmd := exec.Command("git", "diff", "--name-only", commit, "HEAD")
-	cmd.Dir = root
-	out, err := cmd.Output()
+	out, err := gitDiffRunner(root, commit)
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return nil, fmt.Errorf("invalid commit reference %q: %s", commit, strings.TrimSpace(string(exitErr.Stderr)))
