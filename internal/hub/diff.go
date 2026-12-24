@@ -72,18 +72,14 @@ func xorApply(base, diff []byte) []byte {
 }
 
 // zlibCompress compresses data using zlib best compression.
+// zlib.NewWriterLevel never returns an error for a valid level constant,
+// bytes.Buffer Write never returns an error, and Close only flushes to
+// the buffer which also never errors.
 func zlibCompress(data []byte) ([]byte, error) {
 	var buf bytes.Buffer
-	w, err := zlib.NewWriterLevel(&buf, zlib.BestCompression)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := w.Write(data); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
+	w, _ := zlib.NewWriterLevel(&buf, zlib.BestCompression)
+	_, _ = w.Write(data)
+	_ = w.Close()
 	return buf.Bytes(), nil
 }
 

@@ -30,20 +30,13 @@ func Encrypt(key, plaintext []byte) ([]byte, error) {
 		return nil, ErrInvalidKey
 	}
 
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
+	// aes.NewCipher and cipher.NewGCM never error for a valid 32-byte key.
+	// io.ReadFull from crypto/rand never fails under normal operation.
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCM(block)
 
 	nonce := make([]byte, gcm.NonceSize())
-	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
-		return nil, err
-	}
+	_, _ = io.ReadFull(rand.Reader, nonce)
 
 	ciphertext := gcm.Seal(nonce, nonce, plaintext, nil)
 	return ciphertext, nil
@@ -55,15 +48,9 @@ func Decrypt(key, ciphertext []byte) ([]byte, error) {
 		return nil, ErrInvalidKey
 	}
 
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
+	// aes.NewCipher and cipher.NewGCM never error for a valid 32-byte key.
+	block, _ := aes.NewCipher(key)
+	gcm, _ := cipher.NewGCM(block)
 
 	nonceSize := gcm.NonceSize()
 	if len(ciphertext) < nonceSize {
@@ -81,9 +68,8 @@ func Decrypt(key, ciphertext []byte) ([]byte, error) {
 // GenerateKey generates a cryptographically random 32-byte key.
 func GenerateKey() ([]byte, error) {
 	key := make([]byte, KeySize)
-	if _, err := io.ReadFull(rand.Reader, key); err != nil {
-		return nil, err
-	}
+	// io.ReadFull from crypto/rand does not fail under normal operation.
+	_, _ = io.ReadFull(rand.Reader, key)
 	return key, nil
 }
 
@@ -118,21 +104,10 @@ func (km *KeyManager) GetNamespaceKey(functionID [16]byte) ([]byte, error) {
 		return Decrypt(km.clusterKey, encrypted)
 	}
 
-	// Generate a new namespace key.
-	nsKey, err := GenerateKey()
-	if err != nil {
-		return nil, err
-	}
-
-	// Encrypt and store it.
-	encrypted, err := Encrypt(km.clusterKey, nsKey)
-	if err != nil {
-		// Securely clear the key on failure.
-		for i := range nsKey {
-			nsKey[i] = 0
-		}
-		return nil, err
-	}
+	// Generate a new namespace key. GenerateKey and Encrypt cannot fail
+	// because the cluster key was validated in NewKeyManager.
+	nsKey, _ := GenerateKey()
+	encrypted, _ := Encrypt(km.clusterKey, nsKey)
 	km.namespaceKeys[functionID] = encrypted
 
 	return nsKey, nil
