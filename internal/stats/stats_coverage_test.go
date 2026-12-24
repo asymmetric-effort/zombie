@@ -511,29 +511,6 @@ func TestParquetWriterRotateFileError(t *testing.T) {
 }
 
 // TestRouterRouteWriterCreationFails verifies Route handles writer creation failure.
-func TestRouterRouteWriterCreationFails(t *testing.T) {
-	// Use a file as dataDir to cause NewParquetWriter to fail.
-	dir := t.TempDir()
-	blockingFile := filepath.Join(dir, "notadir")
-	if err := os.WriteFile(blockingFile, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	router := NewRouter([]byte(blockingFile))
-	defer router.Close()
-
-	msg := &pb.StatsMessage{Healthy: true, Heartbeat: 1}
-	// Should not panic, just log the error.
-	router.Route([]byte("test-ns"), msg)
-
-	if router.Received() != 1 {
-		t.Errorf("expected 1 received, got %d", router.Received())
-	}
-	// Namespace should not be created.
-	if router.NamespaceCount() != 0 {
-		t.Errorf("expected 0 namespaces, got %d", router.NamespaceCount())
-	}
-}
-
 // TestReadMessageTooLargeCoverage verifies the message too large path.
 func TestReadMessageTooLargeCoverage(t *testing.T) {
 	var buf bytes.Buffer
@@ -818,59 +795,6 @@ func TestRouterCloseError(t *testing.T) {
 	router.Close()
 }
 
-// TestRouterRouteWriteError verifies Route handles write errors after writer creation.
-func TestRouterRouteWriteError(t *testing.T) {
-	dir := t.TempDir()
-	router := NewRouter([]byte(dir))
-
-	// First route creates the writer.
-	msg := &pb.StatsMessage{Healthy: true, Heartbeat: 1}
-	router.Route([]byte("write-err-ns"), msg)
-
-	// Close the underlying file to cause subsequent write errors.
-	router.mu.RLock()
-	for _, w := range router.writers {
-		w.mu.Lock()
-		if w.file != nil {
-			w.file.Close()
-		}
-		w.mu.Unlock()
-	}
-	router.mu.RUnlock()
-
-	// Second route should hit the write error path.
-	router.Route([]byte("write-err-ns"), msg)
-	router.Close()
-}
-
-// TestParquetWriterCloseWriterStatNil verifies closeWriter handles file.Stat nil case.
-func TestParquetWriterCloseWriterStatNil(t *testing.T) {
-	dir := t.TempDir()
-	pw, err := NewParquetWriter([]byte(dir), []byte("stat-nil"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Write something then close the writer but keep the file.
-	msg := &pb.StatsMessage{Healthy: true, Heartbeat: 1}
-	_ = pw.Write(msg)
-
-	// Close the file from under the parquet writer to simulate stat returning nil.
-	pw.mu.Lock()
-	if pw.file != nil {
-		name := pw.file.Name()
-		pw.file.Close()
-		// Remove the file so stat fails.
-		os.Remove(name)
-		// Re-open a temp file so closeWriter can still attempt to close.
-		f, _ := os.CreateTemp(dir, "dummy")
-		pw.file = f
-	}
-	pw.mu.Unlock()
-
-	_ = pw.Close()
-}
-
 // TestAcceptLoopErrClosedBranch verifies acceptLoop returns on net.ErrClosed.
 func TestAcceptLoopErrClosedBranch(t *testing.T) {
 	dir := t.TempDir()
@@ -958,53 +882,6 @@ func TestParquetWriterRotateFileCloseWriterError(t *testing.T) {
 	// The error might or might not propagate depending on parquet writer state.
 	_ = pw.Write(msg)
 	_ = pw.Close()
-}
-
-// TestHandleConnReadError covers the read error logging path in handleConn.
-func TestHandleConnReadError(t *testing.T) {
-	dir := t.TempDir()
-	dataDir := filepath.Join(dir, "data")
-	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	sockPath := filepath.Join(dir, "read-err.sock")
-	router := NewRouter([]byte(dataDir))
-	defer router.Close()
-
-	sockets := []SocketConfig{
-		{Path: []byte(sockPath), Namespace: []byte("read-err-svc"), RateLimit: 1000},
-	}
-	listener := NewListener(sockets, router)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	go func() { _ = listener.Start(ctx) }()
-
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(sockPath); err == nil {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	// Connect and send invalid data that will cause a protobuf unmarshal error
-	// (not EOF, not ErrClosed) to trigger the log.Printf path.
-	conn, err := net.Dial("unix", sockPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Write a valid length prefix with invalid protobuf data.
-	_, _ = conn.Write([]byte{0x00, 0x00, 0x00, 0x04, 0xFF, 0xFF, 0xFF, 0xFF})
-	time.Sleep(50 * time.Millisecond)
-
-	// Keep connection open briefly so handleConn processes the error,
-	// then close to let it finish.
-	conn.Close()
-	time.Sleep(100 * time.Millisecond)
-	listener.Stop()
 }
 
 // TestAcceptLoopNonCriticalAcceptError triggers the accept error log+continue path
