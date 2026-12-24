@@ -3,6 +3,7 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 )
 
@@ -30,24 +31,58 @@ func All() []*Command {
 	return out
 }
 
+// exitFunc is the function used to exit the process.
+// Tests replace this to avoid actual os.Exit calls.
+var exitFunc = os.Exit
+
 // Dispatch parses os.Args and runs the appropriate subcommand.
 // It prints an error and exits non-zero on failure.
 func Dispatch() {
 	args := os.Args[1:]
+	if err := dispatch(args); err != nil {
+		fmt.Fprintf(os.Stderr, "%v\n", err)
+		exitFunc(1)
+	}
+}
+
+// dispatch is the testable core of Dispatch.
+func dispatch(args []string) error {
 	if len(args) == 0 {
 		runHelp(nil)
-		return
+		return nil
 	}
 
 	name := args[0]
 	c := Get(name)
 	if c == nil {
-		fmt.Fprintf(os.Stderr, "unknown command: %s\n", name)
-		os.Exit(1)
+		return fmt.Errorf("unknown command: %s", name)
 	}
 
 	if err := c.Run(args[1:]); err != nil {
-		fmt.Fprintf(os.Stderr, "%s: %v\n", name, err)
-		os.Exit(1)
+		return fmt.Errorf("%s: %v", name, err)
+	}
+	return nil
+}
+
+// FindRepoRoot walks up from the current working directory to find the
+// repository root (the directory containing go.mod).
+func FindRepoRoot() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", os.ErrNotExist
+		}
+		dir = parent
 	}
 }
+
+// findRootFunc is the function used by run* functions to find the repo root.
+// Tests replace this with a mock.
+var findRootFunc = FindRepoRoot

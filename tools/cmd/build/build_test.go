@@ -1,8 +1,10 @@
 package build
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -216,6 +218,10 @@ func TestBuildCLINoGoMod(t *testing.T) {
 
 // TestBuildLibcoffinReadError verifies error handling for unreadable CMakeLists.txt.
 func TestBuildLibcoffinReadError(t *testing.T) {
+	origLook := buildLookPath
+	defer func() { buildLookPath = origLook }()
+	buildLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+
 	dir := t.TempDir()
 	coffinDir := filepath.Join(dir, "libcoffin")
 	if err := os.MkdirAll(coffinDir, 0o755); err != nil {
@@ -225,7 +231,6 @@ func TestBuildLibcoffinReadError(t *testing.T) {
 	if err := os.WriteFile(cmakePath, []byte("content"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Make it unreadable.
 	if err := os.Chmod(cmakePath, 0o000); err != nil {
 		t.Skip("cannot change permissions")
 	}
@@ -235,5 +240,322 @@ func TestBuildLibcoffinReadError(t *testing.T) {
 	err := buildLibcoffin(dir, outDir, "amd64")
 	if err == nil {
 		t.Error("expected error for unreadable CMakeLists.txt")
+	}
+}
+
+// --- Mock-based tests ---
+
+// TestBuildServicesMocked verifies buildServices with mock runner.
+func TestBuildServicesMocked(t *testing.T) {
+	orig := buildCmdRunner
+	defer func() { buildCmdRunner = orig }()
+	var calls int
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error { calls++; return nil }
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "build")
+	err := buildServices(dir, outDir, "amd64")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if calls != len(services) {
+		t.Errorf("expected %d calls, got %d", len(services), calls)
+	}
+}
+
+// TestBuildServicesMockedError verifies buildServices error handling.
+func TestBuildServicesMockedError(t *testing.T) {
+	orig := buildCmdRunner
+	defer func() { buildCmdRunner = orig }()
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error { return fmt.Errorf("fail") }
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "build")
+	err := buildServices(dir, outDir, "amd64")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestBuildServicesMkdirError verifies mkdir failure.
+func TestBuildServicesMkdirError(t *testing.T) {
+	err := buildServices("/tmp", "/dev/null/impossible", "amd64")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestBuildZombiedMocked verifies buildZombied with mock runner.
+func TestBuildZombiedMocked(t *testing.T) {
+	orig := buildCmdRunner
+	defer func() { buildCmdRunner = orig }()
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error { return nil }
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "build")
+	err := buildZombied(dir, outDir, "amd64")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestBuildZombiedMockedError verifies buildZombied error.
+func TestBuildZombiedMockedError(t *testing.T) {
+	orig := buildCmdRunner
+	defer func() { buildCmdRunner = orig }()
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error { return fmt.Errorf("fail") }
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "build")
+	err := buildZombied(dir, outDir, "amd64")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestBuildZombiedMkdirError verifies mkdir failure.
+func TestBuildZombiedMkdirError(t *testing.T) {
+	err := buildZombied("/tmp", "/dev/null/impossible", "amd64")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestBuildCLIMocked verifies buildCLI with mock runner.
+func TestBuildCLIMocked(t *testing.T) {
+	orig := buildCmdRunner
+	defer func() { buildCmdRunner = orig }()
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error { return nil }
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "build")
+	err := buildCLI(dir, outDir, "amd64")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestBuildCLIMockedError verifies buildCLI error.
+func TestBuildCLIMockedError(t *testing.T) {
+	orig := buildCmdRunner
+	defer func() { buildCmdRunner = orig }()
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error { return fmt.Errorf("fail") }
+	dir := t.TempDir()
+	outDir := filepath.Join(dir, "build")
+	err := buildCLI(dir, outDir, "amd64")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestBuildCLIMkdirError verifies mkdir failure.
+func TestBuildCLIMkdirError(t *testing.T) {
+	err := buildCLI("/tmp", "/dev/null/impossible", "amd64")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestBuildLibcoffinWithRealTargets verifies the full cmake+ninja build path.
+func TestBuildLibcoffinWithRealTargets(t *testing.T) {
+	origRunner := buildCmdRunner
+	origLook := buildLookPath
+	defer func() { buildCmdRunner = origRunner; buildLookPath = origLook }()
+	buildLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	var calls []string
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error {
+		calls = append(calls, name)
+		return nil
+	}
+	dir := t.TempDir()
+	coffinDir := filepath.Join(dir, "libcoffin")
+	if err := os.MkdirAll(coffinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(coffinDir, "CMakeLists.txt"), []byte("add_library(coffin src.cpp)"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "build")
+	err := buildLibcoffin(dir, outDir, "amd64")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(calls) != 2 || calls[0] != "cmake" || calls[1] != "ninja" {
+		t.Errorf("unexpected calls: %v", calls)
+	}
+}
+
+// TestBuildLibcoffinCmakeFails verifies cmake failure handling.
+func TestBuildLibcoffinCmakeFails(t *testing.T) {
+	origRunner := buildCmdRunner
+	origLook := buildLookPath
+	defer func() { buildCmdRunner = origRunner; buildLookPath = origLook }()
+	buildLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error {
+		if name == "cmake" {
+			return fmt.Errorf("cmake failed")
+		}
+		return nil
+	}
+	dir := t.TempDir()
+	coffinDir := filepath.Join(dir, "libcoffin")
+	if err := os.MkdirAll(coffinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(coffinDir, "CMakeLists.txt"), []byte("add_library(coffin src.cpp)"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "build")
+	err := buildLibcoffin(dir, outDir, "amd64")
+	if err == nil || !strings.Contains(err.Error(), "cmake configure") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestBuildLibcoffinNinjaFails verifies ninja failure.
+func TestBuildLibcoffinNinjaFails(t *testing.T) {
+	origRunner := buildCmdRunner
+	origLook := buildLookPath
+	defer func() { buildCmdRunner = origRunner; buildLookPath = origLook }()
+	buildLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	buildCmdRunner = func(dir string, env []string, name string, args ...string) error {
+		if name == "ninja" {
+			return fmt.Errorf("ninja failed")
+		}
+		return nil
+	}
+	dir := t.TempDir()
+	coffinDir := filepath.Join(dir, "libcoffin")
+	if err := os.MkdirAll(coffinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(coffinDir, "CMakeLists.txt"), []byte("add_library(coffin src.cpp)"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "build")
+	err := buildLibcoffin(dir, outDir, "amd64")
+	if err == nil || !strings.Contains(err.Error(), "ninja build") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestBuildLibcoffinMissingTool verifies skip when tool not found.
+func TestBuildLibcoffinMissingTool(t *testing.T) {
+	origLook := buildLookPath
+	defer func() { buildLookPath = origLook }()
+	buildLookPath = func(name string) (string, error) {
+		if name == "ninja" {
+			return "", fmt.Errorf("not found")
+		}
+		return "/usr/bin/" + name, nil
+	}
+	dir := t.TempDir()
+	coffinDir := filepath.Join(dir, "libcoffin")
+	if err := os.MkdirAll(coffinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(coffinDir, "CMakeLists.txt"), []byte("add_library(coffin src.cpp)"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "build")
+	err := buildLibcoffin(dir, outDir, "amd64")
+	if err != nil {
+		t.Errorf("expected nil (skip), got: %v", err)
+	}
+}
+
+// TestBuildLibcoffinBuildDirError verifies error when build dir can't be created.
+func TestBuildLibcoffinBuildDirError(t *testing.T) {
+	origLook := buildLookPath
+	defer func() { buildLookPath = origLook }()
+	buildLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	dir := t.TempDir()
+	coffinDir := filepath.Join(dir, "libcoffin")
+	if err := os.MkdirAll(coffinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(coffinDir, "CMakeLists.txt"), []byte("add_library(coffin src.cpp)"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := buildLibcoffin(dir, "/dev/null/impossible", "amd64")
+	if err == nil || !strings.Contains(err.Error(), "creating libcoffin build directory") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunStepFailure verifies Run stops on first step failure.
+func TestRunStepFailure(t *testing.T) {
+	origSteps := steps
+	defer func() { steps = origSteps }()
+	callCount := 0
+	steps = []step{
+		{"s1", func(root, outDir, goarch string) error { callCount++; return fmt.Errorf("fail") }},
+		{"s2", func(root, outDir, goarch string) error { callCount++; return nil }},
+	}
+	dir := t.TempDir()
+	err := Run(dir)
+	if err == nil {
+		t.Error("expected error")
+	}
+	if callCount != 1 {
+		t.Errorf("expected 1 call, got %d", callCount)
+	}
+}
+
+// TestRunAllStepsSucceed verifies Run completes all steps.
+func TestRunAllStepsSucceed(t *testing.T) {
+	origSteps := steps
+	defer func() { steps = origSteps }()
+	callCount := 0
+	steps = []step{
+		{"s1", func(root, outDir, goarch string) error { callCount++; return nil }},
+		{"s2", func(root, outDir, goarch string) error { callCount++; return nil }},
+	}
+	dir := t.TempDir()
+	err := Run(dir)
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if callCount != 2 {
+		t.Errorf("expected 2 calls, got %d", callCount)
+	}
+}
+
+// TestRunMkdirError verifies Run handles build dir creation failure.
+func TestRunMkdirError(t *testing.T) {
+	err := Run("/dev/null/impossible")
+	if err == nil || !strings.Contains(err.Error(), "creating build directory") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestDefaultBuildCmdRunnerError verifies the default runner.
+func TestDefaultBuildCmdRunnerError(t *testing.T) {
+	err := defaultBuildCmdRunner("", nil, "nonexistent-command-xyz")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestDefaultBuildCmdRunnerSuccess verifies the default runner.
+func TestDefaultBuildCmdRunnerSuccess(t *testing.T) {
+	err := defaultBuildCmdRunner("", nil, "true")
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestBuildLibcoffinSkipsNoTargetsMocked verifies skip when no real targets.
+func TestBuildLibcoffinSkipsNoTargetsMocked(t *testing.T) {
+	origLook := buildLookPath
+	defer func() { buildLookPath = origLook }()
+	buildLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	dir := t.TempDir()
+	coffinDir := filepath.Join(dir, "libcoffin")
+	if err := os.MkdirAll(coffinDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(coffinDir, "CMakeLists.txt"), []byte("cmake_minimum_required(VERSION 3.20)\nproject(test)"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := filepath.Join(dir, "build")
+	err := buildLibcoffin(dir, outDir, "amd64")
+	if err != nil {
+		t.Errorf("expected nil, got: %v", err)
 	}
 }

@@ -3,7 +3,6 @@ package build
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 )
 
@@ -22,7 +21,7 @@ func buildLibcoffin(root, outDir, _ string) error {
 
 	// Check required tools.
 	for _, tool := range []string{"cmake", "ninja", "clang++"} {
-		if _, err := exec.LookPath(tool); err != nil {
+		if _, err := buildLookPath(tool); err != nil {
 			fmt.Fprintf(os.Stdout, "build: libcoffin: skipping — %s not found\n", tool)
 			return nil
 		}
@@ -44,24 +43,14 @@ func buildLibcoffin(root, outDir, _ string) error {
 	}
 
 	// Configure with CMake.
-	configure := exec.Command("cmake",
-		"-S", coffinDir,
-		"-B", buildDir,
-		"-G", "Ninja",
-		"-DCMAKE_CXX_COMPILER=clang++",
-		"-DCMAKE_BUILD_TYPE=Release",
-	)
-	configure.Stdout = os.Stdout
-	configure.Stderr = os.Stderr
-	if err := configure.Run(); err != nil {
+	err = buildCmdRunner("", nil, "cmake", "-S", coffinDir, "-B", buildDir, "-G", "Ninja", "-DCMAKE_CXX_COMPILER=clang++", "-DCMAKE_BUILD_TYPE=Release")
+	if err != nil {
 		return fmt.Errorf("cmake configure: %w", err)
 	}
 
 	// Build with Ninja.
-	build := exec.Command("ninja", "-C", buildDir)
-	build.Stdout = os.Stdout
-	build.Stderr = os.Stderr
-	if err := build.Run(); err != nil {
+	err = buildCmdRunner("", nil, "ninja", "-C", buildDir)
+	if err != nil {
 		return fmt.Errorf("ninja build: %w", err)
 	}
 

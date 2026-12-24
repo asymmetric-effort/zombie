@@ -1,6 +1,9 @@
 package changes
 
 import (
+	"fmt"
+	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -154,5 +157,99 @@ func assertNotContains(t *testing.T, names []string, unwanted string) {
 			t.Errorf("unexpected stage %q in %v", unwanted, names)
 			return
 		}
+	}
+}
+
+// TestChangedFilesMockSuccess verifies changedFiles with mock git diff.
+func TestChangedFilesMockSuccess(t *testing.T) {
+	orig := gitDiffRunner
+	defer func() { gitDiffRunner = orig }()
+	gitDiffRunner = func(root, commit string) ([]byte, error) { return []byte("main.go\nREADME.md\n"), nil }
+	files, err := changedFiles("/tmp", "abc123")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("expected 2 files, got %d", len(files))
+	}
+}
+
+// TestChangedFilesMockEmpty verifies changedFiles with no changes.
+func TestChangedFilesMockEmpty(t *testing.T) {
+	orig := gitDiffRunner
+	defer func() { gitDiffRunner = orig }()
+	gitDiffRunner = func(root, commit string) ([]byte, error) { return []byte(""), nil }
+	files, err := changedFiles("/tmp", "abc123")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if files != nil {
+		t.Errorf("expected nil, got %v", files)
+	}
+}
+
+// TestChangedFilesMockExitError verifies changedFiles with ExitError.
+func TestChangedFilesMockExitError(t *testing.T) {
+	orig := gitDiffRunner
+	defer func() { gitDiffRunner = orig }()
+	gitDiffRunner = func(root, commit string) ([]byte, error) {
+		return nil, &exec.ExitError{Stderr: []byte("bad ref")}
+	}
+	_, err := changedFiles("/tmp", "badref")
+	if err == nil || !strings.Contains(err.Error(), "invalid commit reference") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestChangedFilesMockGenericError verifies changedFiles with generic error.
+func TestChangedFilesMockGenericError(t *testing.T) {
+	orig := gitDiffRunner
+	defer func() { gitDiffRunner = orig }()
+	gitDiffRunner = func(root, commit string) ([]byte, error) { return nil, fmt.Errorf("command not found") }
+	_, err := changedFiles("/tmp", "abc123")
+	if err == nil || !strings.Contains(err.Error(), "running git diff") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunMockNoChanges verifies Run with no changed files.
+func TestRunMockNoChanges(t *testing.T) {
+	orig := gitDiffRunner
+	defer func() { gitDiffRunner = orig }()
+	gitDiffRunner = func(root, commit string) ([]byte, error) { return []byte(""), nil }
+	err := Run("/tmp", "abc123")
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunMockWithChanges verifies Run prints stages.
+func TestRunMockWithChanges(t *testing.T) {
+	orig := gitDiffRunner
+	defer func() { gitDiffRunner = orig }()
+	gitDiffRunner = func(root, commit string) ([]byte, error) { return []byte("main.go\nREADME.md\n"), nil }
+	err := Run("/tmp", "abc123")
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// TestRunMockError verifies Run returns error from changedFiles.
+func TestRunMockError(t *testing.T) {
+	orig := gitDiffRunner
+	defer func() { gitDiffRunner = orig }()
+	gitDiffRunner = func(root, commit string) ([]byte, error) { return nil, fmt.Errorf("git failed") }
+	err := Run("/tmp", "abc123")
+	if err == nil {
+		t.Error("expected error")
+	}
+}
+
+// TestDefaultGitDiffInvalidRepo verifies defaultGitDiff handles errors.
+func TestDefaultGitDiffInvalidRepo(t *testing.T) {
+	dir := t.TempDir()
+	_, err := defaultGitDiff(dir, "HEAD~1")
+	if err == nil {
+		t.Error("expected error for non-git directory")
 	}
 }

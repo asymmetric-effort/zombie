@@ -12,6 +12,28 @@ import (
 	"path/filepath"
 )
 
+// CmdRunner executes an external command and returns any error.
+type CmdRunner func(dir string, name string, args ...string) error
+
+// defaultTestCmdRunner is the production runner.
+func defaultTestCmdRunner(dir string, name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+// testCmdRunner is used by all test execution functions.
+// Tests replace this with a mock.
+var testCmdRunner CmdRunner = defaultTestCmdRunner
+
+// LookPathFunc checks whether a program exists in PATH.
+type LookPathFunc func(name string) (string, error)
+
+// testLookPath is used to check for ctest.
+var testLookPath LookPathFunc = exec.LookPath
+
 // Run executes all unit and integration tests.  root is the repository root.
 func Run(root string) error {
 	var failed bool
@@ -38,11 +60,7 @@ func Run(root string) error {
 func runGoTests(root string) error {
 	fmt.Fprintln(os.Stdout, "test: running go tests")
 
-	cmd := exec.Command("go", "test", "-v", "./...")
-	cmd.Dir = root
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := testCmdRunner(root, "go", "test", "-v", "./..."); err != nil {
 		return fmt.Errorf("go test ./...: %w", err)
 	}
 
@@ -61,10 +79,7 @@ func runCppTests(root string) error {
 	// Try ctest first.
 	if hasCtest(buildDir) {
 		fmt.Fprintln(os.Stdout, "test: running c++ tests via ctest")
-		cmd := exec.Command("ctest", "--test-dir", buildDir, "--output-on-failure")
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
+		if err := testCmdRunner("", "ctest", "--test-dir", buildDir, "--output-on-failure"); err != nil {
 			return fmt.Errorf("ctest: %w", err)
 		}
 		return nil
@@ -80,10 +95,7 @@ func runCppTests(root string) error {
 	var failed bool
 	for _, bin := range binaries {
 		fmt.Fprintf(os.Stdout, "test: running %s\n", bin)
-		cmd := exec.Command(bin)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
+		if err := testCmdRunner("", bin); err != nil {
 			fmt.Fprintf(os.Stderr, "test: %s failed: %v\n", bin, err)
 			failed = true
 		}
@@ -99,7 +111,7 @@ func runCppTests(root string) error {
 // in the build directory.
 func hasCtest(buildDir string) bool {
 	// Check that ctest exists on PATH.
-	if _, err := exec.LookPath("ctest"); err != nil {
+	if _, err := testLookPath("ctest"); err != nil {
 		return false
 	}
 	// Check that the build directory has a CTestTestfile.

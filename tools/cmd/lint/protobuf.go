@@ -9,6 +9,12 @@ import (
 	"unicode/utf8"
 )
 
+// protocLookPath checks whether protoc is available.
+var protocLookPath LookPathFunc = exec.LookPath
+
+// protocCmdRunner is the CmdRunner used by the protobuf checker.
+var protocCmdRunner CmdRunner = defaultCmdRunner
+
 // checkProtobuf validates .proto files.  When protoc is not installed it
 // emits a warning and skips.
 func checkProtobuf(root string, files []string) []Failure {
@@ -30,7 +36,7 @@ func checkProtobuf(root string, files []string) []Failure {
 	}
 
 	// protoc validation (optional).
-	if _, err := exec.LookPath("protoc"); err != nil {
+	if _, err := protocLookPath("protoc"); err != nil {
 		fmt.Fprintln(os.Stderr, "lint: warning: protoc not found, skipping protobuf compilation check")
 	} else {
 		failures = append(failures, runProtoc(root, protoFiles)...)
@@ -96,10 +102,10 @@ func runProtoc(root string, files []string) []Failure {
 	for _, f := range files {
 		args := append([]string{}, includes...)
 		args = append(args, "--descriptor_set_out=/dev/null", filepath.Join(root, f))
-		cmd := exec.Command("protoc", args...)
-		out, err := cmd.CombinedOutput()
+		stdout, stderr, err := protocCmdRunner("", "protoc", args...)
 		if err != nil {
-			for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+			combined := strings.TrimSpace(string(stdout) + string(stderr))
+			for _, line := range strings.Split(combined, "\n") {
 				line = strings.TrimSpace(line)
 				if line != "" {
 					failures = append(failures, Failure{

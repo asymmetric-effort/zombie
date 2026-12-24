@@ -3,7 +3,6 @@ package build
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 )
 
@@ -16,21 +15,9 @@ func buildCLI(root, outDir, goarch string) error {
 
 	output := filepath.Join(binDir, "zombie")
 	pkg := "./cmd/zombie"
-
-	cmd := exec.Command("go", "build",
-		"-o", output,
-		"-ldflags", `-extldflags "-static"`,
-		pkg,
-	)
-	cmd.Dir = root
-	cmd.Env = append(os.Environ(),
-		"CGO_ENABLED=0",
-		"GOOS=linux",
-		"GOARCH="+goarch,
-	)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	env := []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=" + goarch}
+	err := buildCmdRunner(root, env, "go", "build", "-o", output, "-ldflags", `-extldflags "-static"`, pkg)
+	if err != nil {
 		return fmt.Errorf("building zombie CLI: %w", err)
 	}
 
