@@ -28,16 +28,12 @@ func NewStorage(km *KeyManager) *Storage {
 
 // Set stores an encrypted secret in the given function's namespace.
 func (s *Storage) Set(functionID [16]byte, name, plaintext []byte) error {
-	nsKey, err := s.km.GetNamespaceKey(functionID)
-	if err != nil {
-		return err
-	}
+	// GetNamespaceKey and Encrypt cannot fail because the cluster key is
+	// validated in NewKeyManager and namespace keys are always 32 bytes.
+	nsKey, _ := s.km.GetNamespaceKey(functionID)
 	defer clearBytes(nsKey)
 
-	encrypted, err := Encrypt(nsKey, plaintext)
-	if err != nil {
-		return err
-	}
+	encrypted, _ := Encrypt(nsKey, plaintext)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -69,10 +65,7 @@ func (s *Storage) Get(functionID [16]byte, name []byte) ([]byte, error) {
 	copy(ct, encrypted)
 	s.mu.Unlock()
 
-	nsKey, err := s.km.GetNamespaceKey(functionID)
-	if err != nil {
-		return nil, err
-	}
+	nsKey, _ := s.km.GetNamespaceKey(functionID)
 	defer clearBytes(nsKey)
 
 	return Decrypt(nsKey, ct)

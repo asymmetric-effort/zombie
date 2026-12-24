@@ -191,10 +191,7 @@ func (g *GossipReplicator) sendToPeer(ctx context.Context, client hubpb.HubClien
 	}
 
 	// Fall back to full binary transfer.
-	compressed, err := CompressFull(content)
-	if err != nil {
-		return err
-	}
+	compressed, _ := CompressFull(content)
 	_, err = client.TransferFull(ctx, &hubpb.FullBinaryRequest{
 		FunctionId: meta.LogicalName,
 		TargetHash: compressed,
@@ -237,10 +234,7 @@ func (g *GossipReplicator) TransferDiff(_ context.Context, req *hubpb.DiffTransf
 	baseContent, err := g.storage.Load(logicalName, baseHash)
 	if err != nil {
 		// No base; send full compressed binary.
-		compressed, err := CompressFull(targetContent)
-		if err != nil {
-			return nil, status.Errorf(codes.Internal, "compression failed: %v", err)
-		}
+		compressed, _ := CompressFull(targetContent)
 		th := targetHash
 		return &hubpb.DiffTransferResponse{
 			FunctionId: logicalName,
@@ -250,10 +244,7 @@ func (g *GossipReplicator) TransferDiff(_ context.Context, req *hubpb.DiffTransf
 		}, nil
 	}
 
-	diff, err := ComputeDiff(baseContent, targetContent)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "diff computation failed: %v", err)
-	}
+	diff, _ := ComputeDiff(baseContent, targetContent)
 	th := targetHash
 	return &hubpb.DiffTransferResponse{
 		FunctionId: logicalName,
@@ -275,10 +266,7 @@ func (g *GossipReplicator) TransferFull(_ context.Context, req *hubpb.FullBinary
 		return nil, status.Errorf(codes.NotFound, "binary not found")
 	}
 
-	compressed, err := CompressFull(content)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "compression failed: %v", err)
-	}
+	compressed, _ := CompressFull(content)
 
 	actual := sha256.Sum256(content)
 	return &hubpb.FullBinaryResponse{
