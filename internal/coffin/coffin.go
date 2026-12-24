@@ -21,42 +21,13 @@ package coffin
 import "C"
 
 import (
-	"errors"
-	"fmt"
 	"unsafe"
 )
 
-// Error codes returned by libcoffin.
-var (
-	// ErrInvalidArgument indicates an invalid argument was passed to libcoffin.
-	ErrInvalidArgument = errors.New("coffin: invalid argument")
-
-	// ErrNotFound indicates the requested container was not found.
-	ErrNotFound = errors.New("coffin: not found")
-
-	// ErrAlreadyExists indicates a container with the given ID already exists.
-	ErrAlreadyExists = errors.New("coffin: already exists")
-
-	// ErrInternal indicates an internal error in libcoffin.
-	ErrInternal = errors.New("coffin: internal error")
-)
-
 // convertError converts a C error code to a Go error.
+// Error variables are defined in errors.go (always compiled).
 func convertError(rc C.int) error {
-	switch rc {
-	case C.COFFIN_OK:
-		return nil
-	case C.COFFIN_ERR_INVALID_ARGUMENT:
-		return ErrInvalidArgument
-	case C.COFFIN_ERR_NOT_FOUND:
-		return ErrNotFound
-	case C.COFFIN_ERR_ALREADY_EXISTS:
-		return ErrAlreadyExists
-	case C.COFFIN_ERR_INTERNAL:
-		return ErrInternal
-	default:
-		return fmt.Errorf("coffin: unknown error code %d", int(rc))
-	}
+	return convertErrorCode(int(rc))
 }
 
 // Create creates a container without starting it.
