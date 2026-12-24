@@ -29,8 +29,11 @@ func (m *mockStreamConn) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (m *mockStreamConn) Write(p []byte) (int, error) { m.written = append(m.written, p...); return len(p), nil }
-func (m *mockStreamConn) Close() error                { m.closed = true; return nil }
+func (m *mockStreamConn) Write(p []byte) (int, error) {
+	m.written = append(m.written, p...)
+	return len(p), nil
+}
+func (m *mockStreamConn) Close() error { m.closed = true; return nil }
 
 type mockStreamForwarder struct {
 	stream    *mockStreamConn

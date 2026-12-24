@@ -158,7 +158,11 @@ func (s *Selector) RefreshRows() {
 }
 
 // Invalidate removes all cached hosts for the given function.
-func (s *Selector) Invalidate(funcID [16]byte) { s.mu.Lock(); defer s.mu.Unlock(); delete(s.localCache, funcID) }
+func (s *Selector) Invalidate(funcID [16]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.localCache, funcID)
+}
 
 // CacheSize returns the total number of cached host entries.
 func (s *Selector) CacheSize() int {

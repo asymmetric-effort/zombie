@@ -39,7 +39,9 @@ func (m *mockCfgReader) ReadFunctionConfig(funcID []byte) (*FunctionConfig, erro
 	}
 	return nil, ErrFunctionNotFound
 }
-func (m *mockCfgReader) ReadFastMapRows(funcID []byte) ([]FastMapRow, error) { return m.fastRows[string(funcID)], nil }
+func (m *mockCfgReader) ReadFastMapRows(funcID []byte) ([]FastMapRow, error) {
+	return m.fastRows[string(funcID)], nil
+}
 func (m *mockCfgReader) ReadCertificate(h string) (*StoredCert, error) {
 	if c, ok := m.certs[h]; ok {
 		return c, nil

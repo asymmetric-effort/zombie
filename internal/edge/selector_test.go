@@ -37,10 +37,16 @@ type mockCfgWriter struct {
 	certs []StoredCert
 }
 
-func (m *mockCfgWriter) WriteFastMapRow(row FastMapRow) error                    { m.rows = append(m.rows, row); return nil }
-func (m *mockCfgWriter) StoreCertificate(cert StoredCert) error                  { m.certs = append(m.certs, cert); return nil }
+func (m *mockCfgWriter) WriteFastMapRow(row FastMapRow) error {
+	m.rows = append(m.rows, row)
+	return nil
+}
+func (m *mockCfgWriter) StoreCertificate(cert StoredCert) error {
+	m.certs = append(m.certs, cert)
+	return nil
+}
 func (m *mockCfgWriter) AcquireClaim(string, string, time.Duration) (bool, error) { return true, nil }
-func (m *mockCfgWriter) ReleaseClaim(string, string) error                       { return nil }
+func (m *mockCfgWriter) ReleaseClaim(string, string) error                        { return nil }
 
 func TestSelector_SelectFromHub(t *testing.T) {
 	hub := newMockHubClient()

@@ -99,7 +99,11 @@ func (f *F2FRouter) CompleteCall(messageID [16]byte) ([16]byte, bool) {
 }
 
 // ActiveCallCount returns the number of in-flight calls.
-func (f *F2FRouter) ActiveCallCount() int { f.mu.RLock(); defer f.mu.RUnlock(); return len(f.activeCalls) }
+func (f *F2FRouter) ActiveCallCount() int {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return len(f.activeCalls)
+}
 
 // FunctionCount returns the number of registered functions.
 func (f *F2FRouter) FunctionCount() int { f.mu.RLock(); defer f.mu.RUnlock(); return len(f.nameToID) }
