@@ -33,7 +33,16 @@ func (s *Server) serveTCP(ctx context.Context, port int, funcID [16]byte) error 
 }
 
 func (s *Server) handleTCPConn(ctx context.Context, conn net.Conn, funcID [16]byte) {
-	defer func() { _ = conn.Close() }()
+	failed := true
+	defer func() {
+		if failed {
+			// Send RST on failure (not FIN).
+			if tc, ok := conn.(*net.TCPConn); ok {
+				_ = tc.SetLinger(0)
+			}
+		}
+		_ = conn.Close()
+	}()
 	hostID, err := s.selector.Select(funcID)
 	if err != nil {
 		return
@@ -51,6 +60,7 @@ func (s *Server) handleTCPConn(ctx context.Context, conn net.Conn, funcID [16]by
 	go func() { wg.Wait(); close(done) }()
 	select {
 	case <-done:
+		failed = false // Normal close sends FIN.
 	case <-ctx.Done():
 	}
 }

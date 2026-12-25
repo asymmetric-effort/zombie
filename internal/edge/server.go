@@ -289,9 +289,10 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/grpc")
 			w.WriteHeader(http.StatusOK)
 			w.Header().Set("Grpc-Status", "14")
+			w.Header().Set("Grpc-Message", "Zombie: all retries exhausted")
 			return
 		}
-		http.Error(w, "Bad Gateway", http.StatusBadGateway)
+		http.Error(w, "Zombie: Bad Gateway", http.StatusBadGateway)
 		return
 	}
 	for k, vals := range resp.Headers {
