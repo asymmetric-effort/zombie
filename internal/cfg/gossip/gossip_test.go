@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/asymmetric-effort/zombie/internal/cfg/merkle"
 	cfgpb "github.com/asymmetric-effort/zombie/proto/cfg"
@@ -168,6 +169,81 @@ func TestGossipRoundIdentical(t *testing.T) {
 
 	if fake.exchangeCount.Load() != 0 {
 		t.Errorf("exchange count = %d, want 0 (trees identical)", fake.exchangeCount.Load())
+	}
+}
+
+// TestGossipPeerCountAndInterval verifies that the engine uses the configured
+// PeerCount and Interval values, and that exactly PeerCount peers are
+// contacted per round.
+func TestGossipPeerCountAndInterval(t *testing.T) {
+	dir := t.TempDir()
+	store, err := merkle.NewStore([]byte(filepath.Join(dir, "store.dat")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pl := NewPeerList()
+	for i := byte(0); i < 10; i++ {
+		pl.Add(Peer{ID: [16]byte{i}, Address: []byte("addr")})
+	}
+
+	engine := NewEngine(Config{
+		Peers:     pl,
+		Store:     store,
+		PeerCount: 3,
+		Interval:  time.Second,
+	})
+
+	// Verify accessor values.
+	if engine.PeerCount() != 3 {
+		t.Errorf("PeerCount() = %d, want 3", engine.PeerCount())
+	}
+	if engine.Interval() != time.Second {
+		t.Errorf("Interval() = %v, want 1s", engine.Interval())
+	}
+
+	// Count how many peers are contacted in one round.
+	var contacted int64
+	fake := &fakeCfgClient{identical: true}
+	engine.dial = func(addr []byte) (cfgpb.CfgClient, func(), error) {
+		atomic.AddInt64(&contacted, 1)
+		return fake, func() {}, nil
+	}
+
+	engine.GossipOnce()
+
+	if contacted != 3 {
+		t.Errorf("contacted %d peers, want exactly 3", contacted)
+	}
+}
+
+// TestGossipPeerCountDefaultsToFanout verifies that PeerCount=0 falls back
+// to Fanout and then to DefaultGossipFanout.
+func TestGossipPeerCountDefaultsToFanout(t *testing.T) {
+	dir := t.TempDir()
+	store, err := merkle.NewStore([]byte(filepath.Join(dir, "store.dat")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// PeerCount=0, Fanout=5 -> should use 5.
+	engine := NewEngine(Config{
+		Peers:     NewPeerList(),
+		Store:     store,
+		PeerCount: 0,
+		Fanout:    5,
+	})
+	if engine.PeerCount() != 5 {
+		t.Errorf("PeerCount() = %d, want 5 (from Fanout)", engine.PeerCount())
+	}
+
+	// PeerCount=0, Fanout=0 -> should use DefaultGossipFanout (3).
+	engine2 := NewEngine(Config{
+		Peers: NewPeerList(),
+		Store: store,
+	})
+	if engine2.PeerCount() != DefaultGossipFanout {
+		t.Errorf("PeerCount() = %d, want %d (default)", engine2.PeerCount(), DefaultGossipFanout)
 	}
 }
 

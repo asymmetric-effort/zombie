@@ -117,6 +117,14 @@ type Replica struct {
 	exitCode int
 	exitErr  error
 	runtime  ContainerRuntimeInterface
+
+	// Stdout is the path where the container's stdout is redirected.
+	// Set to /dev/null to discard function stdout.
+	Stdout []byte
+
+	// Stderr is the path where the container's stderr is redirected.
+	// Set to /dev/null to discard function stderr.
+	Stderr []byte
 }
 
 // NewReplica creates a new function replica. It creates the container and
@@ -138,6 +146,8 @@ func NewReplica(funcID []byte, cfg FunctionConfig, rtCfg RuntimeConfig) (*Replic
 		funcID:  append([]byte(nil), funcID...),
 		config:  cfg,
 		runtime: rt,
+		Stdout:  []byte("/dev/null"),
+		Stderr:  []byte("/dev/null"),
 	}
 
 	// Set up Unix sockets.

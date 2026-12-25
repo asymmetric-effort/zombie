@@ -387,3 +387,50 @@ func TestClaimStoreAddGrantAfterComplete(t *testing.T) {
 		t.Errorf("expected ErrClaimAlreadyRecorded, got %v", err)
 	}
 }
+
+// TestClaimStoreQuorumIncludesTombstonedHosts verifies that tombstoned hosts
+// increase the quorum threshold. With 3 available hosts and 0 tombstoned, the
+// quorum is 2. With 3 available and 2 tombstoned, the total is 5 and quorum
+// is 3, so 2 grants are no longer sufficient.
+func TestClaimStoreQuorumIncludesTombstonedHosts(t *testing.T) {
+	now := time.Now()
+	cs := NewClaimStore(30 * time.Second)
+	cs.now = func() time.Time { return now }
+
+	key := ClaimKey{FunctionID: makeID(1), ScheduledTime: now}
+	host := makeID(10)
+
+	_, err := cs.RequestClaim(key, host, 0)
+	if err != nil {
+		t.Fatalf("RequestClaim error: %v", err)
+	}
+
+	// Add 2 grants.
+	for i := byte(1); i <= 2; i++ {
+		if err := cs.AddGrant(key, makeID(i), host); err != nil {
+			t.Fatalf("AddGrant(%d) error: %v", i, err)
+		}
+	}
+
+	// With 3 available hosts and 0 tombstoned: quorum = (3+0)/2+1 = 2. Should pass.
+	cs.SetTombstonedHostCount(0)
+	if !cs.CheckQuorum(key, 3) {
+		t.Error("expected quorum with 3 available, 0 tombstoned, 2 grants")
+	}
+
+	// Reset state back to pending for re-check.
+	cs.mu.Lock()
+	cs.claims[key].State = ClaimStatePending
+	cs.mu.Unlock()
+
+	// With 3 available hosts and 2 tombstoned: quorum = (3+2)/2+1 = 3. 2 grants insufficient.
+	cs.SetTombstonedHostCount(2)
+	if cs.CheckQuorum(key, 3) {
+		t.Error("quorum should NOT be reached with 3 available, 2 tombstoned, only 2 grants")
+	}
+
+	// Verify the tombstoned count accessor.
+	if cs.TombstonedHostCount() != 2 {
+		t.Errorf("TombstonedHostCount() = %d, want 2", cs.TombstonedHostCount())
+	}
+}

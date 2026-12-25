@@ -97,6 +97,39 @@ func TestEncodeDecodeRecord(t *testing.T) {
 	}
 }
 
+// TestOutcomeConflictedRoundTrip verifies that OutcomeConflicted can be
+// appended, retrieved, and survives encode/decode round-tripping.
+func TestOutcomeConflictedRoundTrip(t *testing.T) {
+	h := NewTable()
+
+	ts := time.Unix(1700000000, 0)
+	hash := [32]byte{0xCC, 0xDD}
+
+	h.Append(hash, ts, OutcomeConflicted)
+
+	if h.Len() != 1 {
+		t.Fatalf("Len = %d, want 1", h.Len())
+	}
+
+	records := h.All()
+	if records[0].Outcome != OutcomeConflicted {
+		t.Errorf("Outcome = %d, want OutcomeConflicted (%d)", records[0].Outcome, OutcomeConflicted)
+	}
+	if records[0].Hash != hash {
+		t.Error("hash mismatch")
+	}
+	if !records[0].Timestamp.Equal(ts) {
+		t.Error("timestamp mismatch")
+	}
+
+	// Verify encode/decode round-trip preserves OutcomeConflicted.
+	encoded := encodeRecord(records[0])
+	decoded := decodeRecord(encoded)
+	if decoded.Outcome != OutcomeConflicted {
+		t.Errorf("after round-trip: Outcome = %d, want OutcomeConflicted (%d)", decoded.Outcome, OutcomeConflicted)
+	}
+}
+
 // TestScheduleStoreAppendAndReload verifies schedule record persistence.
 func TestScheduleStoreAppendAndReload(t *testing.T) {
 	dir := t.TempDir()

@@ -45,7 +45,13 @@ type Config struct {
 	// Interval overrides the gossip interval (default 1s).
 	Interval time.Duration
 
+	// PeerCount overrides the number of random peers contacted per round
+	// (default 3). If both PeerCount and Fanout are set, PeerCount takes
+	// precedence. This is the preferred field name.
+	PeerCount int
+
 	// Fanout overrides the number of peers per round (default 3).
+	// Deprecated: use PeerCount instead.
 	Fanout int
 }
 
@@ -55,7 +61,10 @@ func NewEngine(cfg Config) *Engine {
 	if interval == 0 {
 		interval = DefaultGossipInterval
 	}
-	fanout := cfg.Fanout
+	fanout := cfg.PeerCount
+	if fanout == 0 {
+		fanout = cfg.Fanout
+	}
 	if fanout == 0 {
 		fanout = DefaultGossipFanout
 	}
@@ -161,6 +170,16 @@ func (e *Engine) defaultDial(addr []byte) (cfgpb.CfgClient, func(), error) {
 	}
 	client := cfgpb.NewCfgClient(conn)
 	return client, func() { conn.Close() }, nil
+}
+
+// PeerCount returns the configured number of peers contacted per round.
+func (e *Engine) PeerCount() int {
+	return e.fanout
+}
+
+// Interval returns the configured gossip interval.
+func (e *Engine) Interval() time.Duration {
+	return e.interval
 }
 
 // GossipOnce performs a single gossip round. This is useful for testing.

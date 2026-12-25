@@ -104,10 +104,11 @@ type Claim struct {
 // It tracks grants and enforces the rule that no host grants a claim for an
 // invocation already recorded as started, complete, or failed (except retries).
 type ClaimStore struct {
-	mu       sync.Mutex
-	claims   map[ClaimKey]*Claim
-	claimTTL time.Duration
-	now      func() time.Time
+	mu                  sync.Mutex
+	claims              map[ClaimKey]*Claim
+	claimTTL            time.Duration
+	now                 func() time.Time
+	tombstonedHostCount int
 }
 
 // NewClaimStore creates a claim store with the given claim TTL.
@@ -195,10 +196,28 @@ func (cs *ClaimStore) AddGrant(key ClaimKey, granterID [16]byte, grantedTo [16]b
 	return nil
 }
 
+// SetTombstonedHostCount sets the number of tombstoned hosts. Tombstoned
+// hosts are included in the quorum calculation so that a cluster with
+// recently removed hosts still requires a majority of the original size.
+func (cs *ClaimStore) SetTombstonedHostCount(count int) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	cs.tombstonedHostCount = count
+}
+
+// TombstonedHostCount returns the number of tombstoned hosts tracked by this
+// store.
+func (cs *ClaimStore) TombstonedHostCount() int {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	return cs.tombstonedHostCount
+}
+
 // CheckQuorum checks whether the claim has received grants from a quorum
-// of hosts. The quorum size is (totalHosts/2)+1, where totalHosts includes
-// tombstoned hosts.
-func (cs *ClaimStore) CheckQuorum(key ClaimKey, totalHosts int) bool {
+// of hosts. The quorum size is ((availableHosts + tombstonedHosts)/2)+1,
+// where tombstoned hosts are included so that the quorum threshold accounts
+// for recently removed hosts.
+func (cs *ClaimStore) CheckQuorum(key ClaimKey, availableHosts int) bool {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 
@@ -207,6 +226,7 @@ func (cs *ClaimStore) CheckQuorum(key ClaimKey, totalHosts int) bool {
 		return false
 	}
 
+	totalHosts := availableHosts + cs.tombstonedHostCount
 	quorumSize := totalHosts/2 + 1
 	activeGrants := cs.countActiveGrants(claim)
 	if activeGrants >= quorumSize {

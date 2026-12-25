@@ -182,6 +182,44 @@ func TestRetryStateNotFailedInitially(t *testing.T) {
 	}
 }
 
+// TestRetryStatePartialResponseSentBlocksRetry verifies that once a partial
+// response has been sent, ShouldRetry returns false even when retries remain.
+// Retrying after partial response would corrupt the caller's stream.
+func TestRetryStatePartialResponseSentBlocksRetry(t *testing.T) {
+	rs := NewRetryState(RetryPolicy{
+		MaxRetries: 10,
+	})
+
+	// Mark that a partial response has been written.
+	rs.PartialResponseSent = true
+
+	err := rs.ShouldRetry(FailureCrash)
+	if !errors.Is(err, ErrPartialResponse) {
+		t.Errorf("ShouldRetry() = %v, want ErrPartialResponse", err)
+	}
+	if !rs.IsFailed() {
+		t.Error("IsFailed() should be true after partial response blocks retry")
+	}
+}
+
+// TestRetryStatePartialResponseSentFalseAllowsRetry verifies that retries
+// proceed normally when no partial response has been sent.
+func TestRetryStatePartialResponseSentFalseAllowsRetry(t *testing.T) {
+	rs := NewRetryState(RetryPolicy{
+		MaxRetries: 3,
+	})
+
+	// PartialResponseSent defaults to false.
+	if rs.PartialResponseSent {
+		t.Fatal("PartialResponseSent should default to false")
+	}
+
+	err := rs.ShouldRetry(FailureCrash)
+	if err != nil {
+		t.Errorf("ShouldRetry() = %v, want nil (no partial response sent)", err)
+	}
+}
+
 // TestRetryStateFailedAfterRuntimeExceeded verifies IsFailed after runtime exceeded.
 func TestRetryStateFailedAfterRuntimeExceeded(t *testing.T) {
 	rs := NewRetryState(RetryPolicy{MaxRetries: 3})

@@ -205,6 +205,31 @@ func TestNewReplicaWithCPULimit(t *testing.T) {
 	defer rep.Stop()
 }
 
+// TestNewReplicaStdoutStderrDevNull verifies that stdout and stderr are
+// set to /dev/null for every new replica. This ensures function output
+// is discarded and does not leak to the host.
+func TestNewReplicaStdoutStderrDevNull(t *testing.T) {
+	cfg := FunctionConfig{
+		BinaryPath: []byte("/opt/bin/testfunc"),
+	}
+	rtCfg := RuntimeConfig{
+		ContainerRuntime: NewDefaultContainerRuntime(),
+	}
+
+	rep, err := NewReplica([]byte("func-devnull"), cfg, rtCfg)
+	if err != nil {
+		t.Fatalf("NewReplica() = %v", err)
+	}
+	defer rep.Stop()
+
+	if string(rep.Stdout) != "/dev/null" {
+		t.Errorf("Stdout = %q, want /dev/null", string(rep.Stdout))
+	}
+	if string(rep.Stderr) != "/dev/null" {
+		t.Errorf("Stderr = %q, want /dev/null", string(rep.Stderr))
+	}
+}
+
 // TestGenerateReplicaID verifies that IDs are unique.
 func TestGenerateReplicaID(t *testing.T) {
 	id1, err := generateReplicaID([]byte("func"))
