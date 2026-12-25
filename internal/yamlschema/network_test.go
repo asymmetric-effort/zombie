@@ -318,9 +318,10 @@ func TestValidateNetworkNoIngress(t *testing.T) {
 }
 
 type testRule struct {
-	protocol string
-	bind     string
-	port     string
+	protocol    string
+	bind        string
+	port        string
+	idleTimeout string
 }
 
 type testFunc struct {
@@ -362,4 +363,97 @@ func buildNetworkTestRoot(funcs []testFunc, tlsMethod string) *Node {
 			}}},
 		}}},
 	}}
+}
+
+func buildNetworkTestRootWithTimeout(funcs []testFunc, tlsMethod string) *Node {
+	var fnItems []*Node
+	for _, fn := range funcs {
+		var ruleItems []*Node
+		for _, r := range fn.rules {
+			rule := &Node{Children: []*NamedNode{
+				{Key: []byte("protocol"), Node: &Node{Value: []byte(r.protocol)}},
+				{Key: []byte("bind"), Node: &Node{Value: []byte(r.bind)}},
+			}}
+			if r.port != "" {
+				rule.Children = append(rule.Children, &NamedNode{Key: []byte("port"), Node: &Node{Value: []byte(r.port)}})
+			}
+			if r.idleTimeout != "" {
+				rule.Children = append(rule.Children, &NamedNode{Key: []byte("idle_timeout"), Node: &Node{Value: []byte(r.idleTimeout)}})
+			}
+			ruleItems = append(ruleItems, rule)
+		}
+		item := &Node{Children: []*NamedNode{
+			{Key: []byte("name"), Node: &Node{Value: []byte(fn.name)}},
+			{Key: []byte("ingress"), Node: &Node{Children: []*NamedNode{
+				{Key: []byte("external"), Node: &Node{Items: ruleItems}},
+			}}},
+		}}
+		fnItems = append(fnItems, item)
+	}
+	return &Node{Children: []*NamedNode{
+		{Key: []byte("functions"), Node: &Node{Items: fnItems}},
+		{Key: []byte("platform"), Node: &Node{Children: []*NamedNode{
+			{Key: []byte("services"), Node: &Node{Children: []*NamedNode{
+				{Key: []byte("zombie-edge"), Node: &Node{Children: []*NamedNode{
+					{Key: []byte("tls"), Node: &Node{Children: []*NamedNode{
+						{Key: []byte("method"), Node: &Node{Value: []byte(tlsMethod)}},
+					}}},
+				}}},
+			}}},
+		}}},
+	}}
+}
+
+// === Gap 5: UDP idle_timeout validation regression tests ===
+
+func TestValidateNetworkUDPIdleTimeoutValid(t *testing.T) {
+	root := buildNetworkTestRootWithTimeout([]testFunc{
+		{name: "foo", rules: []testRule{{protocol: "udp", bind: "192.0.2.11", port: "5000", idleTimeout: "30s"}}},
+	}, "manual")
+	failures := ValidateNetwork(root)
+	for _, f := range failures {
+		if strings.Contains(f.Message, "idle_timeout") {
+			t.Errorf("unexpected idle_timeout failure: %s", f.Message)
+		}
+	}
+}
+
+func TestValidateNetworkUDPIdleTimeoutInvalid(t *testing.T) {
+	root := buildNetworkTestRootWithTimeout([]testFunc{
+		{name: "foo", rules: []testRule{{protocol: "udp", bind: "192.0.2.11", port: "5000", idleTimeout: "notaduration"}}},
+	}, "manual")
+	failures := ValidateNetwork(root)
+	found := false
+	for _, f := range failures {
+		if strings.Contains(f.Message, "idle_timeout") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected invalid idle_timeout failure")
+	}
+}
+
+func TestValidateNetworkUDPIdleTimeoutOptional(t *testing.T) {
+	root := buildNetworkTestRoot([]testFunc{
+		{name: "foo", rules: []testRule{{protocol: "udp", bind: "192.0.2.11", port: "5000"}}},
+	}, "manual")
+	failures := ValidateNetwork(root)
+	for _, f := range failures {
+		if strings.Contains(f.Message, "idle_timeout") {
+			t.Errorf("unexpected idle_timeout failure: %s", f.Message)
+		}
+	}
+}
+
+func TestValidateNetworkTCPIdleTimeoutIgnored(t *testing.T) {
+	root := buildNetworkTestRootWithTimeout([]testFunc{
+		{name: "foo", rules: []testRule{{protocol: "tcp", bind: "192.0.2.11", port: "5000", idleTimeout: "notaduration"}}},
+	}, "manual")
+	failures := ValidateNetwork(root)
+	for _, f := range failures {
+		if strings.Contains(f.Message, "idle_timeout") {
+			t.Errorf("unexpected idle_timeout failure for TCP: %s", f.Message)
+		}
+	}
 }

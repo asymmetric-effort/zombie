@@ -137,6 +137,12 @@ func (l *Listener) handleConn(conn net.Conn, rl *RateLimiter) {
 
 		l.metrics.RecordsReceived.Add(int64(count))
 
+		// Enforce: no log contains anything about encryption.
+		blocked := SanitizeLogRecords(records)
+		if blocked > 0 {
+			l.metrics.RecordsSanitized.Add(int64(blocked))
+		}
+
 		if !rl.AllowN(count) {
 			l.metrics.RecordsDropped.Add(int64(count))
 			continue

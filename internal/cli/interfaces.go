@@ -72,6 +72,12 @@ type ClusterClient interface {
 	JoinHost(host []byte, certData []byte) error
 	// WaitHealthy waits until all hosts are healthy.
 	WaitHealthy() error
+	// CheckTombstones checks whether any of the given hosts have a tombstone.
+	// Returns the list of dead host IPs.
+	CheckTombstones(hosts [][]byte) ([][]byte, error)
+	// CheckSecrets checks whether the given functions have all required secrets set.
+	// Returns the list of missing secret names (formatted as "function:secret").
+	CheckSecrets(functions [][]byte) ([][]byte, error)
 	// Close closes the gRPC connection.
 	Close() error
 }

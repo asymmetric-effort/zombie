@@ -31,6 +31,23 @@ func Flush() {
 	}
 }
 
+// FlushAndWait copies the buffered stats entries to the flush channel and
+// blocks until they are consumed. This ensures zombied has the data before
+// returning.
+func FlushAndWait() {
+	mu.Lock()
+	if len(entries) == 0 {
+		mu.Unlock()
+		return
+	}
+	batch := entries
+	entries = nil
+	mu.Unlock()
+
+	// Blocking send: wait until the consumer reads the batch.
+	flushCh <- batch
+}
+
 // DrainFlushChannel reads all pending batches from the flush channel.
 // Used for testing to verify flushed entries.
 func DrainFlushChannel() [][]entry {

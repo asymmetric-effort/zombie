@@ -174,3 +174,33 @@ func TestReset(t *testing.T) {
 		t.Error("expected 0 records after Reset")
 	}
 }
+
+func TestFlushAndWaitBlocks(t *testing.T) {
+	defer Reset()
+
+	Error([]byte("blocking test"), nil)
+
+	done := make(chan struct{})
+	go func() {
+		FlushAndWait()
+		close(done)
+	}()
+
+	// FlushAndWait should block until someone reads from flushCh.
+	batch := <-flushCh
+	if len(batch) != 1 {
+		t.Errorf("expected 1 record, got %d", len(batch))
+	}
+	if string(batch[0].Message) != "blocking test" {
+		t.Errorf("unexpected message: %s", batch[0].Message)
+	}
+
+	// Now FlushAndWait should complete.
+	<-done
+}
+
+func TestFlushAndWaitEmpty(t *testing.T) {
+	defer Reset()
+	// FlushAndWait with no records should return immediately.
+	FlushAndWait()
+}

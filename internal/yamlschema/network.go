@@ -3,6 +3,7 @@ package yamlschema
 import (
 	"fmt"
 	"strings"
+	"time"
 )
 
 // ValidateNetwork checks for duplicate FQDN/protocol combinations and
@@ -61,6 +62,19 @@ func ValidateNetwork(root *Node) []Failure {
 						Line:    rule.Line,
 						Message: fmt.Sprintf("function %q: %s bind to IP %q requires tls method 'manual' (current: %q)", name, protocol, bind, tlsMethod),
 					})
+				}
+			}
+
+			// Validate idle_timeout for UDP rules if present.
+			if protocol == "udp" {
+				idleTimeout := rule.GetValue("idle_timeout")
+				if idleTimeout != "" {
+					if _, err := time.ParseDuration(idleTimeout); err != nil {
+						failures = append(failures, Failure{
+							Line:    rule.Line,
+							Message: fmt.Sprintf("function %q: invalid idle_timeout %q: %v", name, idleTimeout, err),
+						})
+					}
 				}
 			}
 
