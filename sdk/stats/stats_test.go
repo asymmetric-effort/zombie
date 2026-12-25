@@ -386,3 +386,31 @@ func TestCounterDivideByZeroInt64(t *testing.T) {
 		t.Errorf("expected ErrDivideByZero, got %v", err)
 	}
 }
+
+func TestFlushAndWaitBlocks(t *testing.T) {
+	defer Reset()
+
+	k := CreateKey[int64]([]byte("blocking"))
+	k.Emit(999)
+
+	done := make(chan struct{})
+	go func() {
+		FlushAndWait()
+		close(done)
+	}()
+
+	// FlushAndWait should block until someone reads from flushCh.
+	batch := <-flushCh
+	if len(batch) != 1 {
+		t.Errorf("expected 1 entry, got %d", len(batch))
+	}
+
+	// Now FlushAndWait should complete.
+	<-done
+}
+
+func TestFlushAndWaitEmpty(t *testing.T) {
+	defer Reset()
+	// FlushAndWait with no entries should return immediately.
+	FlushAndWait()
+}

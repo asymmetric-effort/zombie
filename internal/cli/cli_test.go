@@ -93,6 +93,10 @@ type mockCluster struct {
 	restoreErr                               error
 	joinErr                                  error
 	waitErr                                  error
+	tombstoned                               [][]byte
+	tombstoneErr                             error
+	missingSecrets                           [][]byte
+	missingSecretsErr                        error
 	closeErr                                 error
 }
 
@@ -116,7 +120,13 @@ func (m *mockCluster) Backup(k []byte) ([]byte, error)         { return m.backup
 func (m *mockCluster) Restore(sk, ed []byte) error             { return m.restoreErr }
 func (m *mockCluster) JoinHost(h, c []byte) error              { return m.joinErr }
 func (m *mockCluster) WaitHealthy() error                      { return m.waitErr }
-func (m *mockCluster) Close() error                            { return m.closeErr }
+func (m *mockCluster) CheckTombstones(hosts [][]byte) ([][]byte, error) {
+	return m.tombstoned, m.tombstoneErr
+}
+func (m *mockCluster) CheckSecrets(functions [][]byte) ([][]byte, error) {
+	return m.missingSecrets, m.missingSecretsErr
+}
+func (m *mockCluster) Close() error { return m.closeErr }
 
 type mockGPG struct {
 	keyData, sessData []byte
@@ -269,7 +279,7 @@ func TestHelpInit(t *testing.T) {
 
 func TestInitSuccess(t *testing.T) {
 	d, out, _ := newDeps()
-	if err := runInit(d, []byte("10.0.0.1"), nil); err != nil {
+	if err := runInit(d, []byte("10.0.0.1"), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "Cluster initialized") {
@@ -279,7 +289,7 @@ func TestInitSuccess(t *testing.T) {
 
 func TestInitEmptyIP(t *testing.T) {
 	d, _, _ := newDeps()
-	if err := runInit(d, []byte(""), nil); !errors.Is(err, ErrInitNoIP) {
+	if err := runInit(d, []byte(""), nil, nil); !errors.Is(err, ErrInitNoIP) {
 		t.Fatal(err)
 	}
 }
@@ -287,7 +297,7 @@ func TestInitEmptyIP(t *testing.T) {
 func TestInitSSHFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).connectErr = errMock
-	if err := runInit(d, []byte("1"), nil); !errors.Is(err, ErrInitRootUser) {
+	if err := runInit(d, []byte("1"), nil, nil); err == nil {
 		t.Fatal(err)
 	}
 }
@@ -295,7 +305,7 @@ func TestInitSSHFail(t *testing.T) {
 func TestInitDetectOSFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.TimeSync.(*mockTimeSync).osErr = errMock
-	if err := runInit(d, []byte("1"), nil); !errors.Is(err, ErrInitTimeSync) {
+	if err := runInit(d, []byte("1"), nil, nil); !errors.Is(err, ErrInitTimeSync) {
 		t.Fatal(err)
 	}
 }
@@ -303,7 +313,7 @@ func TestInitDetectOSFail(t *testing.T) {
 func TestInitInstallFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.TimeSync.(*mockTimeSync).installErr = errMock
-	if err := runInit(d, []byte("1"), nil); !errors.Is(err, ErrInitTimeSync) {
+	if err := runInit(d, []byte("1"), nil, nil); !errors.Is(err, ErrInitTimeSync) {
 		t.Fatal(err)
 	}
 }
@@ -311,7 +321,7 @@ func TestInitInstallFail(t *testing.T) {
 func TestInitHardenFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.CIS.(*mockCIS).hardenErr = errMock
-	if err := runInit(d, []byte("1"), nil); !errors.Is(err, ErrInitHarden) {
+	if err := runInit(d, []byte("1"), nil, nil); !errors.Is(err, ErrInitHarden) {
 		t.Fatal(err)
 	}
 }
@@ -319,7 +329,7 @@ func TestInitHardenFail(t *testing.T) {
 func TestInitSignKeyFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SigningKey.(*mockSigning).skErr = errMock
-	if err := runInit(d, []byte("1"), nil); !errors.Is(err, ErrInitSigningKey) {
+	if err := runInit(d, []byte("1"), nil, nil); !errors.Is(err, ErrInitSigningKey) {
 		t.Fatal(err)
 	}
 }
@@ -327,7 +337,7 @@ func TestInitSignKeyFail(t *testing.T) {
 func TestInitClusterKeyFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SigningKey.(*mockSigning).ckErr = errMock
-	if err := runInit(d, []byte("1"), nil); !errors.Is(err, ErrInitClusterKey) {
+	if err := runInit(d, []byte("1"), nil, nil); !errors.Is(err, ErrInitClusterKey) {
 		t.Fatal(err)
 	}
 }
@@ -347,7 +357,7 @@ func TestJoinSuccess(t *testing.T) {
 	d, out, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("ok")
 	d.Cluster.(*mockCluster).health = healthy(7)
-	if err := runJoin(d, []byte("10.0.0.1"), nil); err != nil {
+	if err := runJoin(d, []byte("10.0.0.1"), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "bitten by a zombie") {
@@ -357,7 +367,7 @@ func TestJoinSuccess(t *testing.T) {
 
 func TestJoinEmptyIP(t *testing.T) {
 	d, _, _ := newDeps()
-	if !errors.Is(runJoin(d, nil, nil), ErrJoinNoIP) {
+	if !errors.Is(runJoin(d, nil, nil, nil), ErrJoinNoIP) {
 		t.Fatal("expected ErrJoinNoIP")
 	}
 }
@@ -365,7 +375,7 @@ func TestJoinEmptyIP(t *testing.T) {
 func TestJoinSSHFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).connectErr = errMock
-	if runJoin(d, []byte("1"), nil) == nil {
+	if runJoin(d, []byte("1"), nil, nil) == nil {
 		t.Fatal("expected error")
 	}
 }
@@ -373,7 +383,7 @@ func TestJoinSSHFail(t *testing.T) {
 func TestJoinDetectOSFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.TimeSync.(*mockTimeSync).osErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinTimeSync) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinTimeSync) {
 		t.Fatal("wrong error")
 	}
 }
@@ -381,7 +391,7 @@ func TestJoinDetectOSFail(t *testing.T) {
 func TestJoinInstallFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.TimeSync.(*mockTimeSync).installErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinTimeSync) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinTimeSync) {
 		t.Fatal("wrong error")
 	}
 }
@@ -389,7 +399,7 @@ func TestJoinInstallFail(t *testing.T) {
 func TestJoinVerifyErr(t *testing.T) {
 	d, _, _ := newDeps()
 	d.TimeSync.(*mockTimeSync).verifyErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinTimeSyncVerify) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinTimeSyncVerify) {
 		t.Fatal("wrong error")
 	}
 }
@@ -397,7 +407,7 @@ func TestJoinVerifyErr(t *testing.T) {
 func TestJoinNotSynced(t *testing.T) {
 	d, _, _ := newDeps()
 	d.TimeSync.(*mockTimeSync).verifyOK = false
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinTimeSyncVerify) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinTimeSyncVerify) {
 		t.Fatal("wrong error")
 	}
 }
@@ -405,7 +415,7 @@ func TestJoinNotSynced(t *testing.T) {
 func TestJoinHardenFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.CIS.(*mockCIS).hardenErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinHarden) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinHarden) {
 		t.Fatal("wrong error")
 	}
 }
@@ -413,7 +423,7 @@ func TestJoinHardenFail(t *testing.T) {
 func TestJoinCgroupFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("no")
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinCgroupV2) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinCgroupV2) {
 		t.Fatal("wrong error")
 	}
 }
@@ -421,7 +431,7 @@ func TestJoinCgroupFail(t *testing.T) {
 func TestJoinCgroupErr(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinCgroupV2) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinCgroupV2) {
 		t.Fatal("wrong error")
 	}
 }
@@ -429,7 +439,7 @@ func TestJoinCgroupErr(t *testing.T) {
 func TestJoinUserNSZero(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH = &mockSSHMulti{outputs: [][]byte{[]byte("ok"), []byte("0")}}
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinUserNS) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinUserNS) {
 		t.Fatal("wrong error")
 	}
 }
@@ -437,7 +447,7 @@ func TestJoinUserNSZero(t *testing.T) {
 func TestJoinUserNSErr(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH = &mockSSHMulti{outputs: [][]byte{[]byte("ok")}, errs: []error{nil, errMock}}
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinUserNS) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinUserNS) {
 		t.Fatal("wrong error")
 	}
 }
@@ -446,7 +456,7 @@ func TestJoinCertFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("ok")
 	d.SigningKey.(*mockSigning).certErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinCert) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinCert) {
 		t.Fatal("wrong error")
 	}
 }
@@ -455,7 +465,7 @@ func TestJoinUploadFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("ok")
 	d.SSH.(*mockSSH).uploadErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinCert) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinCert) {
 		t.Fatal("wrong error")
 	}
 }
@@ -464,7 +474,7 @@ func TestJoinEnableFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("ok")
 	d.Systemd.(*mockSystemd).enableErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinSystemd) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinSystemd) {
 		t.Fatal("wrong error")
 	}
 }
@@ -473,7 +483,7 @@ func TestJoinStartFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("ok")
 	d.Systemd.(*mockSystemd).startErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinSystemd) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinSystemd) {
 		t.Fatal("wrong error")
 	}
 }
@@ -482,7 +492,7 @@ func TestJoinClusterFail(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("ok")
 	d.Cluster.(*mockCluster).joinErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinCluster) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinCluster) {
 		t.Fatal("wrong error")
 	}
 }
@@ -491,7 +501,7 @@ func TestJoinHealthErr(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("ok")
 	d.Cluster.(*mockCluster).healthErr = errMock
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinHealth) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinHealth) {
 		t.Fatal("wrong error")
 	}
 }
@@ -500,7 +510,7 @@ func TestJoinTooFew(t *testing.T) {
 	d, _, _ := newDeps()
 	d.SSH.(*mockSSH).runOut = []byte("ok")
 	d.Cluster.(*mockCluster).health = healthy(3)
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinHealth) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinHealth) {
 		t.Fatal("wrong error")
 	}
 }
@@ -512,7 +522,7 @@ func TestJoinUnhealthy(t *testing.T) {
 	h[2].Healthy = false
 	h[2].Message = []byte("fail")
 	d.Cluster.(*mockCluster).health = h
-	if !errors.Is(runJoin(d, []byte("1"), nil), ErrJoinHealth) {
+	if !errors.Is(runJoin(d, []byte("1"), nil, nil), ErrJoinHealth) {
 		t.Fatal("wrong error")
 	}
 }
@@ -1572,4 +1582,137 @@ func TestInterfaceTypes(t *testing.T) {
 	_ = PlatformConfig{ZombieVersion: nil, Hosts: nil}
 	_ = HostConfig{IP: nil, SSHUser: nil, SSHFingerprint: nil, Available: true}
 	_ = FunctionConfig{Name: nil, Source: nil, EntryPoint: nil, ProtoFile: nil, Secrets: nil}
+}
+
+// === Gap 2: Tombstone check regression tests ===
+
+func TestApplyDeadHostTombstone(t *testing.T) {
+	d, _, _ := newDeps()
+	h := []byte("h")
+	d.Cluster.(*mockCluster).version = h
+	d.Cluster.(*mockCluster).tombstoned = [][]byte{[]byte("10.0.0.99")}
+	p := &PlanFile{
+		Changes:     []Change{{Type: []byte("add"), Resource: []byte("host"), Name: []byte("10.0.0.99")}},
+		ClusterHash: h,
+	}
+	err := preApplyChecks(d, p, false, false)
+	if !errors.Is(err, ErrApplyDeadHost) {
+		t.Fatalf("expected ErrApplyDeadHost, got: %v", err)
+	}
+}
+
+func TestApplyDeadHostTombstoneErr(t *testing.T) {
+	d, _, _ := newDeps()
+	h := []byte("h")
+	d.Cluster.(*mockCluster).version = h
+	d.Cluster.(*mockCluster).tombstoneErr = errMock
+	p := &PlanFile{
+		Changes:     []Change{{Type: []byte("add"), Resource: []byte("host"), Name: []byte("10.0.0.99")}},
+		ClusterHash: h,
+	}
+	err := preApplyChecks(d, p, false, false)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestApplyNoTombstone(t *testing.T) {
+	d, _, _ := newDeps()
+	h := []byte("h")
+	d.Cluster.(*mockCluster).version = h
+	p := &PlanFile{
+		Changes:     []Change{{Type: []byte("add"), Resource: []byte("host"), Name: []byte("10.0.0.1")}},
+		ClusterHash: h,
+	}
+	if err := preApplyChecks(d, p, false, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// === Gap 3: Missing secret check regression tests ===
+
+func TestApplyMissingSecret(t *testing.T) {
+	d, _, _ := newDeps()
+	h := []byte("h")
+	d.Cluster.(*mockCluster).version = h
+	d.Cluster.(*mockCluster).missingSecrets = [][]byte{[]byte("sendReceipt:dbPassword")}
+	p := &PlanFile{
+		Changes:     []Change{{Type: []byte("add"), Resource: []byte("function"), Name: []byte("sendReceipt")}},
+		ClusterHash: h,
+	}
+	err := preApplyChecks(d, p, false, false)
+	if !errors.Is(err, ErrApplyMissingSecret) {
+		t.Fatalf("expected ErrApplyMissingSecret, got: %v", err)
+	}
+}
+
+func TestApplyMissingSecretWithFunctionLock(t *testing.T) {
+	d, _, se := newDeps()
+	h := []byte("h")
+	d.Cluster.(*mockCluster).version = h
+	d.Cluster.(*mockCluster).missingSecrets = [][]byte{[]byte("sendReceipt:dbPassword")}
+	p := &PlanFile{
+		Changes:     []Change{{Type: []byte("add"), Resource: []byte("function"), Name: []byte("sendReceipt")}},
+		ClusterHash: h,
+	}
+	err := preApplyChecks(d, p, false, true)
+	if err != nil {
+		t.Fatalf("expected no error with function-lock, got: %v", err)
+	}
+	if !strings.Contains(se.String(), "Warning") {
+		t.Error("expected warning about missing secrets")
+	}
+}
+
+func TestApplyMissingSecretCheckErr(t *testing.T) {
+	d, _, _ := newDeps()
+	h := []byte("h")
+	d.Cluster.(*mockCluster).version = h
+	d.Cluster.(*mockCluster).missingSecretsErr = errMock
+	p := &PlanFile{
+		Changes:     []Change{{Type: []byte("add"), Resource: []byte("function"), Name: []byte("fn")}},
+		ClusterHash: h,
+	}
+	err := preApplyChecks(d, p, false, false)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+// === Gap 4: SSH root rejection regression tests ===
+
+func TestInitRootUserRejected(t *testing.T) {
+	d, _, _ := newDeps()
+	err := runInit(d, []byte("10.0.0.1"), []byte("root"), nil)
+	if !errors.Is(err, ErrInitRootUser) {
+		t.Fatalf("expected ErrInitRootUser, got: %v", err)
+	}
+}
+
+func TestJoinRootUserRejected(t *testing.T) {
+	d, _, _ := newDeps()
+	d.SSH.(*mockSSH).runOut = []byte("ok")
+	d.Cluster.(*mockCluster).health = healthy(7)
+	err := runJoin(d, []byte("10.0.0.1"), []byte("root"), nil)
+	if !errors.Is(err, ErrJoinRootUser) {
+		t.Fatalf("expected ErrJoinRootUser, got: %v", err)
+	}
+}
+
+func TestInitNonRootAllowed(t *testing.T) {
+	d, _, _ := newDeps()
+	err := runInit(d, []byte("10.0.0.1"), []byte("deploy"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJoinNonRootAllowed(t *testing.T) {
+	d, _, _ := newDeps()
+	d.SSH.(*mockSSH).runOut = []byte("ok")
+	d.Cluster.(*mockCluster).health = healthy(7)
+	err := runJoin(d, []byte("10.0.0.1"), []byte("deploy"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 }

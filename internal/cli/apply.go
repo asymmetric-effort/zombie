@@ -127,6 +127,46 @@ func preApplyChecks(deps *Deps, plan *PlanFile, force bool, functionLock bool) e
 			}
 		}
 	}
+
+	// Check for tombstoned (dead) hosts.
+	var hosts [][]byte
+	for _, c := range plan.Changes {
+		if string(c.Resource) == "host" {
+			hosts = append(hosts, c.Name)
+		}
+	}
+	if len(hosts) > 0 {
+		dead, err := deps.Cluster.CheckTombstones(hosts)
+		if err != nil {
+			return fmt.Errorf("apply: check tombstones: %w", err)
+		}
+		if len(dead) > 0 {
+			return fmt.Errorf("%w: %s", ErrApplyDeadHost, dead[0])
+		}
+	}
+
+	// Check for missing secrets.
+	var functions [][]byte
+	for _, c := range plan.Changes {
+		if string(c.Resource) == "function" {
+			functions = append(functions, c.Name)
+		}
+	}
+	if len(functions) > 0 {
+		missing, err := deps.Cluster.CheckSecrets(functions)
+		if err != nil {
+			return fmt.Errorf("apply: check secrets: %w", err)
+		}
+		if len(missing) > 0 {
+			if functionLock {
+				// Under --function-lock, warn but continue.
+				_, _ = fmt.Fprintf(deps.Stderr, "Warning: missing secrets: %s\n", missing[0])
+			} else {
+				return fmt.Errorf("%w: %s", ErrApplyMissingSecret, missing[0])
+			}
+		}
+	}
+
 	return nil
 }
 

@@ -12,6 +12,7 @@ const RequiredServiceCount = 7
 
 var (
 	ErrJoinNoIP           = errors.New("join: IP address required")
+	ErrJoinRootUser       = errors.New("join: refusing to connect as root")
 	ErrJoinHarden         = errors.New("join: CIS hardening failed")
 	ErrJoinTimeSync       = errors.New("join: time sync installation failed")
 	ErrJoinTimeSyncVerify = errors.New("join: host clock not synchronized with NTP")
@@ -25,6 +26,7 @@ var (
 
 func newJoinCmd(deps *Deps) *cobra.Command {
 	var fingerprint string
+	var sshUser string
 	cmd := &cobra.Command{
 		Use:   "join <ip>",
 		Short: "Add a host to the cluster",
@@ -33,18 +35,22 @@ uploads the mTLS certificate, starts zombied under systemd, and runs
 health checks. Fails if cgroup v2, user namespaces, or NTP are missing.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runJoin(deps, []byte(args[0]), []byte(fingerprint))
+			return runJoin(deps, []byte(args[0]), []byte(sshUser), []byte(fingerprint))
 		},
 	}
 	cmd.Flags().StringVar(&fingerprint, "fingerprint", "", "expected SSH fingerprint")
+	cmd.Flags().StringVar(&sshUser, "ssh-user", "", "SSH user for host connection")
 	return cmd
 }
 
-func runJoin(deps *Deps, ip []byte, fingerprint []byte) error {
+func runJoin(deps *Deps, ip []byte, user []byte, fingerprint []byte) error {
 	if len(ip) == 0 {
 		return ErrJoinNoIP
 	}
-	if err := deps.SSH.Connect(ip, nil, fingerprint); err != nil {
+	if string(user) == "root" {
+		return ErrJoinRootUser
+	}
+	if err := deps.SSH.Connect(ip, user, fingerprint); err != nil {
 		return fmt.Errorf("join: SSH connect: %w", err)
 	}
 	defer deps.SSH.Close()

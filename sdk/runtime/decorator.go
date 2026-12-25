@@ -47,8 +47,8 @@ func Decorate(entryPoint func() error) func() (int, error) {
 		}
 		conn.SendAndClose(err)
 		secrets.DestroyAll()
-		log.Flush()
-		stats.Flush()
+		log.FlushAndWait()
+		stats.FlushAndWait()
 
 		if err != nil {
 			return 1, err

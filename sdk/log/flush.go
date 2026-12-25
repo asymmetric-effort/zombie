@@ -38,6 +38,22 @@ func Flush() {
 	}
 }
 
+// FlushAndWait copies the buffered records to the flush channel and blocks
+// until they are consumed. This ensures zombied has the data before returning.
+func FlushAndWait() {
+	mu.Lock()
+	if len(records) == 0 {
+		mu.Unlock()
+		return
+	}
+	batch := records
+	records = nil
+	mu.Unlock()
+
+	// Blocking send: wait until the consumer reads the batch.
+	flushCh <- batch
+}
+
 // DrainFlushChannel reads all pending batches from the flush channel.
 // Used for testing to verify flushed records.
 func DrainFlushChannel() [][]*logpb.LogRecord {
