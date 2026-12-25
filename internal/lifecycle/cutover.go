@@ -70,7 +70,8 @@ func (cm *CutoverManager) Results() []CutoverResult {
 // PreCutoverCheck verifies that green services on a host are ready
 // for cutover. Green services run only test functions pre-cutover.
 func (cm *CutoverManager) PreCutoverCheck(ctx context.Context, hostID []byte) error {
-	if cm.upgrade.Phase() != PhaseParallel && cm.upgrade.Phase() != PhaseCutover {
+	p := cm.upgrade.Phase()
+	if p != PhaseParallel && p != PhaseCutover && p != PhaseBlueCronOnly && p != PhaseGreenTestOnly {
 		return ErrNotParallel
 	}
 
@@ -86,7 +87,8 @@ func (cm *CutoverManager) PreCutoverCheck(ctx context.Context, hostID []byte) er
 //  2. Verify health under load
 //  3. Mark the host as cut over
 func (cm *CutoverManager) CutoverHost(ctx context.Context, hostID []byte) (*CutoverResult, error) {
-	if cm.upgrade.Phase() != PhaseParallel && cm.upgrade.Phase() != PhaseCutover {
+	p := cm.upgrade.Phase()
+	if p != PhaseParallel && p != PhaseCutover && p != PhaseBlueCronOnly && p != PhaseGreenTestOnly {
 		return nil, ErrNotParallel
 	}
 

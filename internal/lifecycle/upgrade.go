@@ -43,8 +43,14 @@ const (
 	PhaseReplication
 	// PhaseParallel indicates both clusters are running in parallel.
 	PhaseParallel
+	// PhaseBlueCronOnly indicates only blue zombie-cron runs schedules.
+	PhaseBlueCronOnly
+	// PhaseGreenTestOnly indicates green runs only test functions until cutover.
+	PhaseGreenTestOnly
 	// PhaseCutover indicates cutover is in progress.
 	PhaseCutover
+	// PhaseBlueShutdown indicates blue is shutting down after all green.
+	PhaseBlueShutdown
 	// PhaseComplete indicates upgrade is complete.
 	PhaseComplete
 )
@@ -64,8 +70,14 @@ func (p UpgradePhase) String() string {
 		return "replication"
 	case PhaseParallel:
 		return "parallel"
+	case PhaseBlueCronOnly:
+		return "blue-cron-only"
+	case PhaseGreenTestOnly:
+		return "green-test-only"
 	case PhaseCutover:
 		return "cutover"
+	case PhaseBlueShutdown:
+		return "blue-shutdown"
 	case PhaseComplete:
 		return "complete"
 	default:
@@ -279,6 +291,62 @@ func (um *UpgradeManager) StartParallel(ctx context.Context, cliHostID []byte) e
 	}
 
 	um.state.Phase = PhaseParallel
+	return nil
+}
+
+// DisableGreenSchedules disables schedules on all green zombie-cron
+// instances so only blue zombie-cron runs schedules. This is step 6
+// of the upgrade.
+func (um *UpgradeManager) DisableGreenSchedules(ctx context.Context) error {
+	if um.state.Phase != PhaseParallel {
+		return ErrUpgradeInProgress
+	}
+
+	for _, svc := range um.state.GreenHosts {
+		if err := svc.Cron.DisableSchedules(ctx); err != nil {
+			return err
+		}
+	}
+
+	um.state.Phase = PhaseBlueCronOnly
+	return nil
+}
+
+// EnableGreenTestOnly configures green services to run only test
+// functions until cutover. This is step 7 of the upgrade.
+func (um *UpgradeManager) EnableGreenTestOnly(ctx context.Context) error {
+	if um.state.Phase != PhaseBlueCronOnly {
+		return ErrUpgradeInProgress
+	}
+
+	for hostID := range um.state.GreenHosts {
+		if err := um.health.RunTestFunctions(ctx, []byte(hostID)); err != nil {
+			return err
+		}
+	}
+
+	um.state.Phase = PhaseGreenTestOnly
+	return nil
+}
+
+// StartBlueShutdown transitions to the blue shutdown phase after all
+// hosts have been cut over. This is step 9 of the upgrade.
+func (um *UpgradeManager) StartBlueShutdown(ctx context.Context) error {
+	if um.state.Phase != PhaseCutover {
+		return ErrUpgradeInProgress
+	}
+
+	um.state.Phase = PhaseBlueShutdown
+	return nil
+}
+
+// CompleteUpgrade marks the upgrade as complete after blue shutdown.
+func (um *UpgradeManager) CompleteUpgrade() error {
+	if um.state.Phase != PhaseBlueShutdown {
+		return ErrUpgradeInProgress
+	}
+
+	um.state.Phase = PhaseComplete
 	return nil
 }
 

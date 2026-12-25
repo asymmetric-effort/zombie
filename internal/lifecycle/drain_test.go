@@ -305,6 +305,126 @@ func TestRemoveHostClusterRemoveFails(t *testing.T) {
 	}
 }
 
+// TestDrainExact8StepOrder is a regression test that records the exact
+// order of service calls during drain and verifies they match the
+// ROADMAP.md 8-step host removal drain order. If the order is changed
+// or steps are reordered, this test will fail.
+func TestDrainExact8StepOrder(t *testing.T) {
+	c := newMockCluster()
+	ds := NewDrainSequencer(c)
+
+	// Use a call recorder to capture the exact invocation sequence.
+	var callOrder []string
+
+	edge := newMockEdge()
+	edge.stopIngressFn = func() error {
+		callOrder = append(callOrder, "edge.StopIngress")
+		return nil
+	}
+	edge.shutdownFn = func() error {
+		callOrder = append(callOrder, "edge.Shutdown")
+		return nil
+	}
+
+	cron := newMockCron()
+	cron.stopClaimsFn = func() error {
+		callOrder = append(callOrder, "cron.StopClaims")
+		return nil
+	}
+	cron.shutdownFn = func() error {
+		callOrder = append(callOrder, "cron.Shutdown")
+		return nil
+	}
+
+	zombied := newMockZombied()
+	zombied.waitDrainFn = func(d time.Duration) error {
+		callOrder = append(callOrder, "zombied.WaitDrain")
+		return nil
+	}
+	zombied.shutdownRtFn = func() error {
+		callOrder = append(callOrder, "zombied.ShutdownRuntime")
+		return nil
+	}
+
+	hub := newMockHub()
+	hub.shutdownFn = func() error {
+		callOrder = append(callOrder, "hub.Shutdown")
+		return nil
+	}
+
+	cfg := newMockCfg()
+	cfg.shutdownFn = func() error {
+		callOrder = append(callOrder, "cfg.Shutdown")
+		return nil
+	}
+
+	logs := newMockLogs()
+	logs.flushFn = func() error {
+		callOrder = append(callOrder, "logs.FlushAndShutdown")
+		return nil
+	}
+
+	stats := newMockStats()
+	stats.flushFn = func() error {
+		callOrder = append(callOrder, "stats.FlushAndShutdown")
+		return nil
+	}
+
+	svc := &HostServices{
+		HostID:  []byte("h1"),
+		Edge:    edge,
+		Cron:    cron,
+		Zombied: zombied,
+		Hub:     hub,
+		Cfg:     cfg,
+		Logs:    logs,
+		Stats:   stats,
+	}
+
+	result, err := ds.Drain(context.Background(), svc, DrainConfig{
+		Force:        true,
+		DrainTimeout: time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Completed {
+		t.Fatal("expected completed")
+	}
+
+	// The exact 8-step drain order from ROADMAP.md lines 394-401:
+	// 1. zombie-edge stops ingress (draining state)
+	// 2. zombie-cron stops new claims
+	// 3. zombied waits for functions + drain timeout
+	// 4. zombied runtime shuts down, then zombie-cron shuts down
+	// 5. zombie-hub shuts down
+	// 6. zombie-edge shuts down
+	// 7. zombie-cfg shuts down
+	// 8. zombie-logs and zombie-stats flush and shut down
+	expectedOrder := []string{
+		"edge.StopIngress",        // step 1
+		"cron.StopClaims",         // step 2
+		"zombied.WaitDrain",       // step 3
+		"zombied.ShutdownRuntime", // step 4a
+		"cron.Shutdown",           // step 4b
+		"hub.Shutdown",            // step 5
+		"edge.Shutdown",           // step 6
+		"cfg.Shutdown",            // step 7
+		"logs.FlushAndShutdown",   // step 8a
+		"stats.FlushAndShutdown",  // step 8b
+	}
+
+	if len(callOrder) != len(expectedOrder) {
+		t.Fatalf("expected %d calls, got %d: %v", len(expectedOrder), len(callOrder), callOrder)
+	}
+
+	for i, want := range expectedOrder {
+		if callOrder[i] != want {
+			t.Errorf("call %d: got %q, want %q\nfull order: %v", i, callOrder[i], want, callOrder)
+		}
+	}
+}
+
 func TestCheckHostAllowed(t *testing.T) {
 	c := newMockCluster()
 	c.allowedHosts["h1"] = true
