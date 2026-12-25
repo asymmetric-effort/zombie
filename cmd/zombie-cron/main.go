@@ -7,7 +7,7 @@
 package main
 
 import (
-	"log"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/asymmetric-effort/zombie/internal/cron"
+	sdklog "github.com/asymmetric-effort/zombie/sdk/log"
 	"google.golang.org/grpc"
 )
 
@@ -36,23 +37,31 @@ func main() {
 
 	healthListener, err := net.Listen("tcp", ":8080")
 	if err != nil {
-		log.Fatalf("zombie-cron: failed to listen for health: %v", err)
+		sdklog.Emergency([]byte("zombie-cron: failed to listen for health"), map[string][]byte{"error": []byte(err.Error())})
+		fmt.Fprintf(os.Stderr, "zombie-cron: failed to listen for health: %v\n", err)
+		os.Exit(1)
 	}
 	go func() {
 		if serveErr := healthServer.Serve(healthListener); serveErr != nil && serveErr != http.ErrServerClosed {
-			log.Fatalf("zombie-cron: health server error: %v", serveErr)
+			sdklog.Emergency([]byte("zombie-cron: health server error"), map[string][]byte{"error": []byte(serveErr.Error())})
+			fmt.Fprintf(os.Stderr, "zombie-cron: health server error: %v\n", serveErr)
+			os.Exit(1)
 		}
 	}()
 
 	// Start the gRPC server for inter-host claim communication.
 	grpcListener, err := net.Listen("tcp", ":9090")
 	if err != nil {
-		log.Fatalf("zombie-cron: failed to listen for gRPC: %v", err)
+		sdklog.Emergency([]byte("zombie-cron: failed to listen for gRPC"), map[string][]byte{"error": []byte(err.Error())})
+		fmt.Fprintf(os.Stderr, "zombie-cron: failed to listen for gRPC: %v\n", err)
+		os.Exit(1)
 	}
 	grpcServer := grpc.NewServer()
 	go func() {
 		if serveErr := grpcServer.Serve(grpcListener); serveErr != nil {
-			log.Fatalf("zombie-cron: gRPC server error: %v", serveErr)
+			sdklog.Emergency([]byte("zombie-cron: gRPC server error"), map[string][]byte{"error": []byte(serveErr.Error())})
+			fmt.Fprintf(os.Stderr, "zombie-cron: gRPC server error: %v\n", serveErr)
+			os.Exit(1)
 		}
 	}()
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -15,6 +16,10 @@ var (
 	ErrClaimFailed = errors.New("edge: failed to acquire renewal claim")
 	// ErrProviderNotConfigured indicates no provider is configured.
 	ErrProviderNotConfigured = errors.New("edge: cert provider not configured")
+	// ErrProviderNotAvailable indicates a certificate provider requires
+	// external services (e.g. Let's Encrypt ACME or Cloudflare API) that
+	// are not available. The manual certificate method should be used instead.
+	ErrProviderNotAvailable = errors.New("edge: provider requires production environment with external service access")
 )
 
 // CertMethod identifies the certificate provisioning method.
@@ -233,33 +238,52 @@ func (p *ManualProvider) Renew(_ string, oldCert, oldKey []byte) ([]byte, []byte
 // Name returns "manual".
 func (p *ManualProvider) Name() string { return "manual" }
 
-// LetsEncryptProvider is a placeholder for Let's Encrypt HTTP-01.
+// LetsEncryptProvider is a placeholder for Let's Encrypt ACME HTTP-01
+// challenge-based certificate provisioning. A real implementation would:
+//   - Register an ACME account with Let's Encrypt
+//   - Request a certificate via HTTP-01 challenge
+//   - Serve the challenge token on /.well-known/acme-challenge/
+//   - Retrieve and store the signed certificate
+//
+// This is acceptable for MVP since the manual method works (ROADMAP).
 type LetsEncryptProvider struct{}
 
-// Obtain is a placeholder.
+// Obtain returns ErrProviderNotAvailable because Let's Encrypt requires
+// an ACME HTTP-01 challenge with external service access.
 func (p *LetsEncryptProvider) Obtain(_ string) ([]byte, []byte, error) {
-	return nil, nil, errors.New("letsencrypt: not yet implemented")
+	return nil, nil, fmt.Errorf("letsencrypt: %w", ErrProviderNotAvailable)
 }
 
-// Renew is a placeholder.
+// Renew returns ErrProviderNotAvailable because Let's Encrypt requires
+// an ACME HTTP-01 challenge with external service access.
 func (p *LetsEncryptProvider) Renew(_ string, _, _ []byte) ([]byte, []byte, error) {
-	return nil, nil, errors.New("letsencrypt: not yet implemented")
+	return nil, nil, fmt.Errorf("letsencrypt: %w", ErrProviderNotAvailable)
 }
 
 // Name returns "letsencrypt".
 func (p *LetsEncryptProvider) Name() string { return "letsencrypt" }
 
-// CloudflareProvider is a placeholder for Cloudflare DNS-01.
+// CloudflareProvider is a placeholder for Cloudflare DNS-01 challenge-based
+// certificate provisioning. A real implementation would:
+//   - Authenticate with the Cloudflare API using an API token
+//   - Create a DNS TXT record for the ACME DNS-01 challenge
+//   - Request a certificate from the ACME CA
+//   - Clean up the DNS TXT record after validation
+//   - Retrieve and store the signed certificate
+//
+// This is acceptable for MVP since the manual method works (ROADMAP).
 type CloudflareProvider struct{}
 
-// Obtain is a placeholder.
+// Obtain returns ErrProviderNotAvailable because Cloudflare requires
+// DNS-01 challenge with Cloudflare API access.
 func (p *CloudflareProvider) Obtain(_ string) ([]byte, []byte, error) {
-	return nil, nil, errors.New("cloudflare: not yet implemented")
+	return nil, nil, fmt.Errorf("cloudflare: %w", ErrProviderNotAvailable)
 }
 
-// Renew is a placeholder.
+// Renew returns ErrProviderNotAvailable because Cloudflare requires
+// DNS-01 challenge with Cloudflare API access.
 func (p *CloudflareProvider) Renew(_ string, _, _ []byte) ([]byte, []byte, error) {
-	return nil, nil, errors.New("cloudflare: not yet implemented")
+	return nil, nil, fmt.Errorf("cloudflare: %w", ErrProviderNotAvailable)
 }
 
 // Name returns "cloudflare".

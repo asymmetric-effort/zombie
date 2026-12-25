@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -1075,7 +1077,8 @@ func TestSecretForService(t *testing.T) {
 func TestBackupOK(t *testing.T) {
 	d, out, se := newDeps()
 	d.Cluster.(*mockCluster).backupData = []byte("enc")
-	if err := runBackup(d, []byte("/tmp/b"), []byte("KEY")); err != nil {
+	tmpFile := filepath.Join(t.TempDir(), "backup.gpg")
+	if err := runBackup(d, []byte(tmpFile), []byte("KEY")); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "Backup written") {
@@ -1120,7 +1123,8 @@ func TestBackupAlreadyLocked(t *testing.T) {
 	d, _, _ := newDeps()
 	d.Cluster.(*mockCluster).lockedRes = true
 	d.Cluster.(*mockCluster).backupData = []byte("e")
-	if err := runBackup(d, []byte("f"), []byte("k")); err != nil {
+	tmpFile := filepath.Join(t.TempDir(), "backup.gpg")
+	if err := runBackup(d, []byte(tmpFile), []byte("k")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1144,8 +1148,9 @@ func TestBackupDownloadFail(t *testing.T) {
 func TestBackupCmd(t *testing.T) {
 	d, _, _ := newDeps()
 	d.Cluster.(*mockCluster).backupData = []byte("e")
+	tmpFile := filepath.Join(t.TempDir(), "backup.gpg")
 	cmd := NewRootCmd(d)
-	cmd.SetArgs([]string{"backup", "-f", "/tmp/b", "--key", "K"})
+	cmd.SetArgs([]string{"backup", "-f", tmpFile, "--key", "K"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -1555,11 +1560,35 @@ func TestApplyLoadPlanError(t *testing.T) {
 	}
 }
 
+// TestBackupWritesFile verifies that runBackup actually writes the encrypted
+// data to the specified file path.
+func TestBackupWritesFile(t *testing.T) {
+	d, _, _ := newDeps()
+	expected := []byte("encrypted-backup-data")
+	d.Cluster.(*mockCluster).backupData = expected
+
+	tmpDir := t.TempDir()
+	filePath := tmpDir + "/backup.gpg"
+
+	if err := runBackup(d, []byte(filePath), []byte("KEY")); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		t.Fatalf("backup file not written: %v", err)
+	}
+	if !bytes.Equal(data, expected) {
+		t.Errorf("backup file content = %q, want %q", data, expected)
+	}
+}
+
 func TestBackupUnlockError(t *testing.T) {
 	d, _, _ := newDeps()
 	d.Cluster.(*mockCluster).backupData = []byte("e")
 	d.Cluster.(*mockCluster).unlockErr = errMock
-	err := runBackup(d, []byte("f"), []byte("k"))
+	tmpFile := filepath.Join(t.TempDir(), "backup.gpg")
+	err := runBackup(d, []byte(tmpFile), []byte("k"))
 	_ = err
 }
 

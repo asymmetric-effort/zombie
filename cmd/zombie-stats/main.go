@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/asymmetric-effort/zombie/internal/stats"
+	sdklog "github.com/asymmetric-effort/zombie/sdk/log"
 )
 
 func main() {
@@ -99,6 +100,7 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 
+	sdklog.Informational([]byte("zombie-stats: shutting down"), nil)
 	log.Printf("stats: shutting down")
 	cancel()
 	close(done)

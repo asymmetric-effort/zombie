@@ -17,10 +17,24 @@ var (
 	// store is a placeholder in-memory store for cfg data.
 	// Real implementation sends all calls through the cfg socket to zombied.
 	store map[string][]byte
+
+	// secretKeys tracks keys that have been marked as secrets.
+	// List() excludes these keys from the result.
+	secretKeys map[string]bool
 )
 
 func init() {
 	store = make(map[string][]byte)
+	secretKeys = make(map[string]bool)
+}
+
+// MarkSecret marks a key as a secret so that List() will exclude it.
+// This is called by secrets.Set to ensure secret keys are not returned
+// by cfg.List.
+func MarkSecret(key []byte) {
+	mu.Lock()
+	defer mu.Unlock()
+	secretKeys[string(key)] = true
 }
 
 // Get retrieves a configuration value by key.
@@ -81,6 +95,9 @@ func List() ([][]byte, error) {
 
 	keys := make([][]byte, 0, len(store))
 	for k := range store {
+		if secretKeys[k] {
+			continue
+		}
 		keyCopy := make([]byte, len(k))
 		copy(keyCopy, []byte(k))
 		keys = append(keys, keyCopy)
@@ -88,9 +105,10 @@ func List() ([][]byte, error) {
 	return keys, nil
 }
 
-// Reset clears the configuration store. Used for testing.
+// Reset clears the configuration store and secret key set. Used for testing.
 func Reset() {
 	mu.Lock()
 	defer mu.Unlock()
 	store = make(map[string][]byte)
+	secretKeys = make(map[string]bool)
 }

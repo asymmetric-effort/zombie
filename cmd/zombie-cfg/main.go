@@ -46,6 +46,7 @@ import (
 	"github.com/asymmetric-effort/zombie/internal/cfg/secret"
 	"github.com/asymmetric-effort/zombie/internal/cfg/tombstone"
 	cfgpb "github.com/asymmetric-effort/zombie/proto/cfg"
+	sdklog "github.com/asymmetric-effort/zombie/sdk/log"
 	"google.golang.org/grpc"
 )
 
@@ -215,11 +216,14 @@ func main() {
 	_ = partRecovery
 	_ = secretStorage
 
+	sdklog.Informational([]byte("zombie-cfg: started"), nil)
+
 	// Wait for shutdown signal.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 
+	sdklog.Informational([]byte("zombie-cfg: shutting down"), nil)
 	checker.SetHealthy(false)
 	close(statsStop)
 	engine.Stop()

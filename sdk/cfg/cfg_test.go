@@ -158,3 +158,52 @@ func TestReset(t *testing.T) {
 		t.Error("expected empty store after Reset")
 	}
 }
+
+// TestListExcludesSecrets verifies that List does not return keys marked as secrets.
+func TestListExcludesSecrets(t *testing.T) {
+	defer Reset()
+
+	_ = Set([]byte("app.timeout"), []byte("30s"))
+	_ = Set([]byte("db.password"), []byte("hunter2"))
+	MarkSecret([]byte("db.password"))
+	_ = Set([]byte("app.name"), []byte("zombie"))
+
+	keys, err := List()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	found := make(map[string]bool)
+	for _, k := range keys {
+		found[string(k)] = true
+	}
+
+	if found["db.password"] {
+		t.Error("List should not include secret key 'db.password'")
+	}
+	if !found["app.timeout"] {
+		t.Error("List should include regular key 'app.timeout'")
+	}
+	if !found["app.name"] {
+		t.Error("List should include regular key 'app.name'")
+	}
+	if len(keys) != 2 {
+		t.Errorf("expected 2 keys, got %d", len(keys))
+	}
+}
+
+// TestMarkSecretDoesNotAffectGet verifies that secrets are still accessible via Get.
+func TestMarkSecretDoesNotAffectGet(t *testing.T) {
+	defer Reset()
+
+	_ = Set([]byte("secret.key"), []byte("value"))
+	MarkSecret([]byte("secret.key"))
+
+	got, err := Get([]byte("secret.key"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if string(got) != "value" {
+		t.Errorf("expected 'value', got %q", got)
+	}
+}

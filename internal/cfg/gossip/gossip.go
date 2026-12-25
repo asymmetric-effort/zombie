@@ -2,12 +2,15 @@ package gossip
 
 import (
 	"context"
+	"crypto/tls"
+	"log"
 	"sync"
 	"time"
 
 	"github.com/asymmetric-effort/zombie/internal/cfg/merkle"
 	cfgpb "github.com/asymmetric-effort/zombie/proto/cfg"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
@@ -22,13 +25,14 @@ const (
 // Engine drives the gossip protocol. Every interval it selects random peers
 // and exchanges Merkle tree state with them via gRPC.
 type Engine struct {
-	mu       sync.Mutex
-	peers    *PeerList
-	store    *merkle.Store
-	interval time.Duration
-	fanout   int
-	stop     chan struct{}
-	done     chan struct{}
+	mu        sync.Mutex
+	peers     *PeerList
+	store     *merkle.Store
+	interval  time.Duration
+	fanout    int
+	stop      chan struct{}
+	done      chan struct{}
+	tlsConfig *tls.Config
 
 	// dial overrides how gRPC connections are created (for testing).
 	dial func(addr []byte) (cfgpb.CfgClient, func(), error)
@@ -53,6 +57,10 @@ type Config struct {
 	// Fanout overrides the number of peers per round (default 3).
 	// Deprecated: use PeerCount instead.
 	Fanout int
+
+	// TLSConfig provides mTLS configuration for inter-host gRPC connections.
+	// If nil, insecure credentials are used (suitable for testing only).
+	TLSConfig *tls.Config
 }
 
 // NewEngine creates a new gossip engine.
@@ -70,12 +78,13 @@ func NewEngine(cfg Config) *Engine {
 	}
 
 	e := &Engine{
-		peers:    cfg.Peers,
-		store:    cfg.Store,
-		interval: interval,
-		fanout:   fanout,
-		stop:     make(chan struct{}),
-		done:     make(chan struct{}),
+		peers:     cfg.Peers,
+		store:     cfg.Store,
+		interval:  interval,
+		fanout:    fanout,
+		stop:      make(chan struct{}),
+		done:      make(chan struct{}),
+		tlsConfig: cfg.TLSConfig,
 	}
 	e.dial = e.defaultDial
 	return e
@@ -159,17 +168,31 @@ func (e *Engine) gossipWith(p Peer) {
 	})
 }
 
-// defaultDial creates a real gRPC connection to the peer.
+// defaultDial creates a real gRPC connection to the peer. If TLSConfig
+// is set, it uses mTLS credentials. Otherwise it falls back to insecure
+// credentials and logs a warning.
 func (e *Engine) defaultDial(addr []byte) (cfgpb.CfgClient, func(), error) {
+	var creds grpc.DialOption
+	if e.tlsConfig != nil {
+		creds = grpc.WithTransportCredentials(credentials.NewTLS(e.tlsConfig))
+	} else {
+		log.Printf("gossip: WARNING: using insecure credentials for peer %s (no TLS config)", addr)
+		creds = grpc.WithTransportCredentials(insecure.NewCredentials())
+	}
 	conn, err := grpc.NewClient(
 		string(addr),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		creds,
 	)
 	if err != nil {
 		return nil, nil, err
 	}
 	client := cfgpb.NewCfgClient(conn)
 	return client, func() { conn.Close() }, nil
+}
+
+// TLSEnabled reports whether TLS is configured for this engine.
+func (e *Engine) TLSEnabled() bool {
+	return e.tlsConfig != nil
 }
 
 // PeerCount returns the configured number of peers contacted per round.
