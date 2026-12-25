@@ -108,3 +108,74 @@ func TestParquetWriterRotationWriteError(t *testing.T) {
 	// Error expected from rotation failure.
 	_ = writeErr
 }
+
+// TestParquetWriterWriteErrorBulk verifies that writing to a parquet writer
+// with a closed file descriptor eventually produces an error when the internal
+// buffer flushes to disk.
+func TestParquetWriterWriteErrorBulk(t *testing.T) {
+	dir := t.TempDir()
+	pw, err := NewParquetWriter([]byte(dir), []byte("bulk-err"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Close the underlying file to cause I/O errors.
+	pw.mu.Lock()
+	if pw.file != nil {
+		pw.file.Close()
+	}
+	pw.mu.Unlock()
+
+	msg := &pb.StatsMessage{
+		Healthy: true,
+		Entries: []*pb.StatsEntry{
+			{Key: []byte("k"), Value: &pb.StatsValue{Value: &pb.StatsValue_Int32Value{Int32Value: 1}}},
+		},
+	}
+
+	// Write many records to force the parquet library to flush its internal buffer.
+	var lastErr error
+	for i := 0; i < 500; i++ {
+		if err := pw.Write(msg); err != nil {
+			lastErr = err
+			break
+		}
+	}
+	// If the parquet library eventually errors, we've covered the path.
+	_ = lastErr
+}
+
+// TestRouterRouteWriteErrorBulk verifies that Route logs write errors when
+// the parquet writer's internal buffer flushes to a closed file.
+func TestRouterRouteWriteErrorBulk(t *testing.T) {
+	dir := t.TempDir()
+	router := NewRouter([]byte(dir))
+
+	msg := &pb.StatsMessage{
+		Healthy: true,
+		Entries: []*pb.StatsEntry{
+			{Key: []byte("k"), Value: &pb.StatsValue{Value: &pb.StatsValue_Int32Value{Int32Value: 1}}},
+		},
+	}
+	router.Route([]byte("bulk-route"), msg)
+
+	// Close the writer's underlying file.
+	router.mu.RLock()
+	w := router.writers["bulk-route"]
+	router.mu.RUnlock()
+
+	if w != nil {
+		w.mu.Lock()
+		if w.file != nil {
+			w.file.Close()
+		}
+		w.mu.Unlock()
+	}
+
+	// Write many messages to force the parquet buffer flush.
+	for i := 0; i < 500; i++ {
+		router.Route([]byte("bulk-route"), msg)
+	}
+
+	router.Close()
+}

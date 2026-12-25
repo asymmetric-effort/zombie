@@ -141,12 +141,12 @@ func TestRunCppCoverageGcovError100(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Set up coverage build.
+	// Set up coverage build with .gcno file so hasCoverageBuild returns true.
 	buildDir := filepath.Join(root, "build")
 	if err := os.MkdirAll(buildDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(buildDir, "CTestTestfile.cmake"), []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(buildDir, "test.gcno"), []byte(""), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -162,9 +162,11 @@ func TestRunCppCoverageGcovError100(t *testing.T) {
 
 	// collectGcovCoverage will fail because there are no .gcda files.
 	_, measured, err := runCppCoverage(root)
-	if !measured || err == nil {
-		t.Logf("measured=%v, err=%v", measured, err)
-		// Error expected because no .gcda files
+	if !measured {
+		t.Error("expected measured=true")
+	}
+	if err == nil {
+		t.Error("expected error from missing .gcda files")
 	}
 }
 
@@ -183,12 +185,12 @@ func TestRunCppCoverageLlvmCovError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Set up coverage build.
+	// Set up coverage build with .gcno file so hasCoverageBuild returns true.
 	buildDir := filepath.Join(root, "build")
 	if err := os.MkdirAll(buildDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(buildDir, "CTestTestfile.cmake"), []byte(""), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(buildDir, "test.gcno"), []byte(""), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -204,8 +206,10 @@ func TestRunCppCoverageLlvmCovError(t *testing.T) {
 
 	// collectLlvmCovCoverage will fail because there are no .profraw files.
 	_, measured, err := runCppCoverage(root)
-	if !measured || err == nil {
-		t.Logf("measured=%v, err=%v", measured, err)
-		// Error expected because no .profraw files
+	if !measured {
+		t.Error("expected measured=true")
+	}
+	if err == nil {
+		t.Error("expected error from missing .profraw files")
 	}
 }
