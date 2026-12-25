@@ -3,12 +3,12 @@ package main
 
 import (
 	"context"
-	"log"
 	"os"
 	"os/signal"
 	"syscall"
 
 	"github.com/asymmetric-effort/zombie/internal/edge"
+	sdklog "github.com/asymmetric-effort/zombie/sdk/log"
 )
 
 func main() {
@@ -19,7 +19,7 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
 		<-sigCh
-		log.Println("zombie-edge: received shutdown signal")
+		sdklog.Informational([]byte("zombie-edge: received shutdown signal"), nil)
 		cancel()
 	}()
 
@@ -37,10 +37,10 @@ func main() {
 		f2f, health, certMgr, nil,
 	)
 
-	log.Println("zombie-edge: starting")
+	sdklog.Informational([]byte("zombie-edge: starting"), nil)
 	if err := srv.Start(ctx); err != nil {
-		log.Printf("zombie-edge: %v", err)
+		sdklog.Error([]byte("zombie-edge: failed"), map[string][]byte{"error": []byte(err.Error())})
 		os.Exit(1)
 	}
-	log.Println("zombie-edge: stopped")
+	sdklog.Informational([]byte("zombie-edge: stopped"), nil)
 }

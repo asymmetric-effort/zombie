@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/asymmetric-effort/zombie/internal/logs"
+	sdklog "github.com/asymmetric-effort/zombie/sdk/log"
 )
 
 func main() {
@@ -79,11 +80,14 @@ func main() {
 		}
 	}()
 
+	sdklog.Informational([]byte("zombie-logs: started"), nil)
+
 	// Wait for shutdown signal.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 
+	sdklog.Informational([]byte("zombie-logs: shutting down"), nil)
 	health.SetHealthy(false)
 	listener.Stop()
 	close(retentionDone)

@@ -30,6 +30,7 @@ import (
 
 	"github.com/asymmetric-effort/zombie/internal/hub"
 	hubpb "github.com/asymmetric-effort/zombie/proto/hub"
+	sdklog "github.com/asymmetric-effort/zombie/sdk/log"
 	"google.golang.org/grpc"
 )
 
@@ -93,11 +94,14 @@ func main() {
 		}
 	}()
 
+	sdklog.Informational([]byte("zombie-hub: started"), nil)
+
 	// Wait for shutdown signal.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 
+	sdklog.Informational([]byte("zombie-hub: shutting down"), nil)
 	health.SetHealthy(false)
 	cancel()
 	gossip.Stop()

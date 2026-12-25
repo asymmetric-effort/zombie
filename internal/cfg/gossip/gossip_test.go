@@ -2,6 +2,7 @@ package gossip
 
 import (
 	"context"
+	"crypto/tls"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -244,6 +245,48 @@ func TestGossipPeerCountDefaultsToFanout(t *testing.T) {
 	})
 	if engine2.PeerCount() != DefaultGossipFanout {
 		t.Errorf("PeerCount() = %d, want %d (default)", engine2.PeerCount(), DefaultGossipFanout)
+	}
+}
+
+// TestTLSConfigUsed verifies that when TLSConfig is set, TLSEnabled returns
+// true and the engine stores the config.
+func TestTLSConfigUsed(t *testing.T) {
+	dir := t.TempDir()
+	store, err := merkle.NewStore([]byte(filepath.Join(dir, "store.dat")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tlsCfg := &tls.Config{
+		MinVersion: tls.VersionTLS13,
+	}
+
+	engine := NewEngine(Config{
+		Peers:     NewPeerList(),
+		Store:     store,
+		TLSConfig: tlsCfg,
+	})
+
+	if !engine.TLSEnabled() {
+		t.Error("TLSEnabled() = false, want true when TLSConfig is set")
+	}
+}
+
+// TestNoTLSConfigFallback verifies that without TLSConfig, TLSEnabled returns false.
+func TestNoTLSConfigFallback(t *testing.T) {
+	dir := t.TempDir()
+	store, err := merkle.NewStore([]byte(filepath.Join(dir, "store.dat")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	engine := NewEngine(Config{
+		Peers: NewPeerList(),
+		Store: store,
+	})
+
+	if engine.TLSEnabled() {
+		t.Error("TLSEnabled() = true, want false when TLSConfig is nil")
 	}
 }
 

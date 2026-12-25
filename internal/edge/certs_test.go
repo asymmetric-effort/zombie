@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"testing"
 	"time"
@@ -136,5 +137,49 @@ func TestCertMgr_InvalidPEM(t *testing.T) {
 	cm := NewCertManager(CertManagerConfig{})
 	if cm.LoadManualCert("x", []byte("bad"), []byte("bad")) == nil {
 		t.Error("expected error")
+	}
+}
+
+// TestLetsEncryptProviderReturnsErrProviderNotAvailable verifies that
+// LetsEncryptProvider returns ErrProviderNotAvailable on Obtain and Renew.
+func TestLetsEncryptProviderReturnsErrProviderNotAvailable(t *testing.T) {
+	p := &LetsEncryptProvider{}
+
+	_, _, err := p.Obtain("example.com")
+	if err == nil {
+		t.Fatal("expected error from Obtain")
+	}
+	if !errors.Is(err, ErrProviderNotAvailable) {
+		t.Errorf("Obtain error = %v, want ErrProviderNotAvailable", err)
+	}
+
+	_, _, err = p.Renew("example.com", nil, nil)
+	if err == nil {
+		t.Fatal("expected error from Renew")
+	}
+	if !errors.Is(err, ErrProviderNotAvailable) {
+		t.Errorf("Renew error = %v, want ErrProviderNotAvailable", err)
+	}
+}
+
+// TestCloudflareProviderReturnsErrProviderNotAvailable verifies that
+// CloudflareProvider returns ErrProviderNotAvailable on Obtain and Renew.
+func TestCloudflareProviderReturnsErrProviderNotAvailable(t *testing.T) {
+	p := &CloudflareProvider{}
+
+	_, _, err := p.Obtain("example.com")
+	if err == nil {
+		t.Fatal("expected error from Obtain")
+	}
+	if !errors.Is(err, ErrProviderNotAvailable) {
+		t.Errorf("Obtain error = %v, want ErrProviderNotAvailable", err)
+	}
+
+	_, _, err = p.Renew("example.com", nil, nil)
+	if err == nil {
+		t.Fatal("expected error from Renew")
+	}
+	if !errors.Is(err, ErrProviderNotAvailable) {
+		t.Errorf("Renew error = %v, want ErrProviderNotAvailable", err)
 	}
 }

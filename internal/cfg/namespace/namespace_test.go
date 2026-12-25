@@ -2,6 +2,7 @@ package namespace
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 
 	"github.com/asymmetric-effort/zombie/internal/cfg/merkle"
@@ -179,6 +180,112 @@ func TestFunctionIDs(t *testing.T) {
 	ids := m.FunctionIDs()
 	if len(ids) != 2 {
 		t.Errorf("FunctionIDs = %d, want 2", len(ids))
+	}
+}
+
+// TestListExcludesSecrets verifies that List excludes keys set via SetSecret.
+func TestListExcludesSecrets(t *testing.T) {
+	m := NewManager()
+	_ = m.Set(fnID(1), []byte("regular"), []byte("val1"))
+	_ = m.SetSecret(fnID(1), []byte("secret"), []byte("val2"))
+	_ = m.Set(fnID(1), []byte("another"), []byte("val3"))
+
+	keys := m.List(fnID(1))
+	found := make(map[string]bool)
+	for _, k := range keys {
+		found[string(k)] = true
+	}
+
+	if found["secret"] {
+		t.Error("List should not include secret key")
+	}
+	if !found["regular"] {
+		t.Error("List should include regular key 'regular'")
+	}
+	if !found["another"] {
+		t.Error("List should include regular key 'another'")
+	}
+	if len(keys) != 2 {
+		t.Errorf("expected 2 keys, got %d", len(keys))
+	}
+
+	// Verify secret is still accessible via Get.
+	v, err := m.Get(fnID(1), []byte("secret"))
+	if err != nil {
+		t.Fatalf("secret should be accessible via Get: %v", err)
+	}
+	if !bytes.Equal(v, []byte("val2")) {
+		t.Errorf("secret value = %q, want %q", v, "val2")
+	}
+}
+
+// TestSetSecretReturnsError verifies SetSecret returns an error when locked.
+func TestSetSecretReturnsError(t *testing.T) {
+	m := NewManager()
+	m.SetLockChecker(&mockLocker{err: ErrKeyNotFound})
+	err := m.SetSecret(fnID(1), []byte("k"), []byte("v"))
+	if err != ErrKeyNotFound {
+		t.Errorf("expected ErrKeyNotFound, got %v", err)
+	}
+}
+
+// mockLocker is a LockChecker for testing.
+type mockLocker struct {
+	err error
+}
+
+func (l *mockLocker) IsLocked() error {
+	return l.err
+}
+
+// TestSetReturnsLockError verifies Set returns an error when the namespace is locked.
+func TestSetReturnsLockError(t *testing.T) {
+	m := NewManager()
+	lockErr := errors.New("quorum lock: insufficient hosts online")
+	m.SetLockChecker(&mockLocker{err: lockErr})
+
+	err := m.Set(fnID(1), []byte("key"), []byte("val"))
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if err.Error() != lockErr.Error() {
+		t.Errorf("expected %v, got %v", lockErr, err)
+	}
+}
+
+// TestDeleteReturnsLockError verifies Delete returns an error when locked.
+func TestDeleteReturnsLockError(t *testing.T) {
+	m := NewManager()
+	// First set a key without a lock.
+	_ = m.Set(fnID(1), []byte("key"), []byte("val"))
+
+	lockErr := errors.New("host lock: host not online long enough")
+	m.SetLockChecker(&mockLocker{err: lockErr})
+
+	err := m.Delete(fnID(1), []byte("key"))
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if err.Error() != lockErr.Error() {
+		t.Errorf("expected %v, got %v", lockErr, err)
+	}
+}
+
+// TestSetSucceedsWhenUnlocked verifies Set works when LockChecker returns nil.
+func TestSetSucceedsWhenUnlocked(t *testing.T) {
+	m := NewManager()
+	m.SetLockChecker(&mockLocker{err: nil})
+
+	err := m.Set(fnID(1), []byte("key"), []byte("val"))
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	v, getErr := m.Get(fnID(1), []byte("key"))
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if !bytes.Equal(v, []byte("val")) {
+		t.Errorf("value = %q, want %q", v, "val")
 	}
 }
 

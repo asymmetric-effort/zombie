@@ -1394,3 +1394,53 @@ func TestCheckRestrictionsShortFile(t *testing.T) {
 		t.Errorf("expected 0 failures, got %d", len(failures))
 	}
 }
+
+// TestServicesImportSDKLog verifies that every cmd/zombie-* service imports
+// the sdk/log package, fulfilling the ROADMAP requirement that services reuse
+// the Zombie SDK.
+func TestServicesImportSDKLog(t *testing.T) {
+	// Find the repo root by walking up from the test directory.
+	root, err := findRepoRoot()
+	if err != nil {
+		t.Skipf("could not find repo root: %v", err)
+	}
+
+	services := []string{
+		"zombie-cfg",
+		"zombie-hub",
+		"zombie-edge",
+		"zombie-cron",
+		"zombie-logs",
+		"zombie-stats",
+	}
+
+	for _, svc := range services {
+		mainPath := filepath.Join(root, "cmd", svc, "main.go")
+		content, err := os.ReadFile(mainPath)
+		if err != nil {
+			t.Errorf("%s: failed to read main.go: %v", svc, err)
+			continue
+		}
+		if !strings.Contains(string(content), "sdk/log") {
+			t.Errorf("%s: main.go does not import sdk/log", svc)
+		}
+	}
+}
+
+// findRepoRoot walks up from cwd to find the go.mod file.
+func findRepoRoot() (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", fmt.Errorf("go.mod not found")
+		}
+		dir = parent
+	}
+}

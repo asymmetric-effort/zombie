@@ -19,14 +19,17 @@ var (
 // Manager manages per-function namespaces. Each namespace is an independent
 // Merkle tree.
 type Manager struct {
-	mu         sync.Mutex
-	namespaces map[[16]byte]*merkle.Tree
+	mu          sync.Mutex
+	namespaces  map[[16]byte]*merkle.Tree
+	secretKeys  map[[16]byte]map[string]bool
+	lockChecker LockChecker
 }
 
 // NewManager creates a new namespace manager.
 func NewManager() *Manager {
 	return &Manager{
 		namespaces: make(map[[16]byte]*merkle.Tree),
+		secretKeys: make(map[[16]byte]map[string]bool),
 	}
 }
 
@@ -58,19 +61,69 @@ func (m *Manager) Get(functionID [16]byte, key []byte) ([]byte, error) {
 	return v, nil
 }
 
-// Set stores a value in a function's namespace. The namespace is created
-// on first use.
-func (m *Manager) Set(functionID [16]byte, key, value []byte) {
+// LockChecker checks whether the namespace is locked. If locked, it returns
+// an error (e.g. ErrQuorumLocked or ErrHostLocked). If unlocked, it returns nil.
+type LockChecker interface {
+	IsLocked() error
+}
+
+// SetLockChecker sets the lock checker for this manager. When set, all
+// Set, Delete, and SetSecret calls will check the lock before writing.
+func (m *Manager) SetLockChecker(lc LockChecker) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lockChecker = lc
+}
+
+// Set stores a value in a function's namespace. The namespace is created
+// on first use. Returns an error if the namespace is locked.
+func (m *Manager) Set(functionID [16]byte, key, value []byte) error {
+	m.mu.Lock()
+	if m.lockChecker != nil {
+		if err := m.lockChecker.IsLocked(); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+	}
 	tree := m.getOrCreate(functionID)
 	m.mu.Unlock()
 
 	tree.Set(key, value)
+	return nil
 }
 
-// Delete removes a key from a function's namespace.
+// SetSecret stores a value in a function's namespace and marks the key as
+// a secret. Secret keys are excluded from List results. Returns an error
+// if the namespace is locked.
+func (m *Manager) SetSecret(functionID [16]byte, key, value []byte) error {
+	m.mu.Lock()
+	if m.lockChecker != nil {
+		if err := m.lockChecker.IsLocked(); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+	}
+	tree := m.getOrCreate(functionID)
+	if m.secretKeys[functionID] == nil {
+		m.secretKeys[functionID] = make(map[string]bool)
+	}
+	m.secretKeys[functionID][string(key)] = true
+	m.mu.Unlock()
+
+	tree.Set(key, value)
+	return nil
+}
+
+// Delete removes a key from a function's namespace. Returns an error if
+// the namespace is locked.
 func (m *Manager) Delete(functionID [16]byte, key []byte) error {
 	m.mu.Lock()
+	if m.lockChecker != nil {
+		if err := m.lockChecker.IsLocked(); err != nil {
+			m.mu.Unlock()
+			return err
+		}
+	}
 	tree, ok := m.namespaces[functionID]
 	m.mu.Unlock()
 
@@ -83,16 +136,28 @@ func (m *Manager) Delete(functionID [16]byte, key []byte) error {
 	return nil
 }
 
-// List returns all keys in a function's namespace.
+// List returns all non-secret keys in a function's namespace.
+// Keys marked as secrets via SetSecret are excluded.
 func (m *Manager) List(functionID [16]byte) [][]byte {
 	m.mu.Lock()
 	tree, ok := m.namespaces[functionID]
+	secrets := m.secretKeys[functionID]
 	m.mu.Unlock()
 
 	if !ok {
 		return nil
 	}
-	return tree.Keys()
+	allKeys := tree.Keys()
+	if len(secrets) == 0 {
+		return allKeys
+	}
+	filtered := make([][]byte, 0, len(allKeys))
+	for _, k := range allKeys {
+		if !secrets[string(k)] {
+			filtered = append(filtered, k)
+		}
+	}
+	return filtered
 }
 
 // RootHash returns the Merkle root hash of a function's namespace.

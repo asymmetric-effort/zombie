@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -75,8 +76,10 @@ func runBackup(deps *Deps, file []byte, keyID []byte) error {
 		backupErr = fmt.Errorf("%w: %v", ErrBackupDownload, err)
 		return backupErr
 	}
-	_ = encryptedData
-	_ = file
+	if err := os.WriteFile(string(file), encryptedData, 0o600); err != nil {
+		backupErr = fmt.Errorf("backup: write file: %w", err)
+		return backupErr
+	}
 
 	_, _ = fmt.Fprintln(deps.Stderr, "Warning: plain text secrets are excluded from the backup.")
 	_, _ = fmt.Fprintf(deps.Stdout, "Backup written to %s\n", string(file))
