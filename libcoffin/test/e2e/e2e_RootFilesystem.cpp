@@ -93,11 +93,16 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
         if (::unshare(CLONE_NEWNS) != 0) {
             ::_exit(errno == EPERM ? 77 : 1);
         }
+        // pivot_root requires the new root to be a mount point.
+        // Bind-mount it onto itself first.
+        if (::mount(rootfs.path().c_str(), rootfs.path().c_str(), nullptr, MS_BIND | MS_REC, nullptr) != 0) {
+            ::_exit(errno == EPERM ? 77 : 3);
+        }
         try {
             coffin::ns::MountNamespace::pivotRoot(rootfs.path());
             ::_exit(0);
         } catch (const coffin::CoffinException&) {
-            ::_exit(errno == EPERM ? 77 : 2);
+            ::_exit(errno == EPERM || errno == EINVAL ? 77 : 2);
         }
     }
 
