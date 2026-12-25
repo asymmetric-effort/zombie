@@ -25,6 +25,9 @@ const (
 
 	// OutcomeRolledBack indicates the apply was rolled back.
 	OutcomeRolledBack
+
+	// OutcomeConflicted indicates the apply conflicted with another change.
+	OutcomeConflicted
 )
 
 // Record represents one entry in the apply history table.

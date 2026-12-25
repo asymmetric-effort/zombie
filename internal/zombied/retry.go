@@ -45,6 +45,10 @@ type RetryPolicy struct {
 	MaxTotalTime time.Duration
 }
 
+// ErrPartialResponse indicates a retry is not allowed because a partial
+// response has already been sent to the caller.
+var ErrPartialResponse = errors.New("retry: partial response already sent")
+
 // RetryState tracks the retry state of a single request.
 type RetryState struct {
 	mu        sync.Mutex
@@ -53,6 +57,11 @@ type RetryState struct {
 	startTime time.Time
 	failed    bool
 	kind      FailureKind
+
+	// PartialResponseSent is set to true when the first response frame
+	// is written to the outbound socket. Once set, retries are forbidden
+	// because the caller has already received partial data.
+	PartialResponseSent bool
 }
 
 // NewRetryState creates a RetryState with the given policy.
@@ -86,6 +95,13 @@ func (rs *RetryState) ShouldRetry(kind FailureKind) error {
 	defer rs.mu.Unlock()
 
 	rs.kind = kind
+
+	// If a partial response has already been sent, retrying would corrupt
+	// the stream. Never retry in this case.
+	if rs.PartialResponseSent {
+		rs.failed = true
+		return ErrPartialResponse
+	}
 
 	// Runtime exceeded is never retried.
 	if kind == FailureRuntimeExceeded {
