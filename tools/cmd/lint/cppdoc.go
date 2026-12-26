@@ -32,6 +32,7 @@ let macro anyOf(isExpandedFromMacro("TEST"), isExpandedFromMacro("TEST_F"))
 let written unless(anyOf(macro, isImplicit(), hasName("TestBody")))
 match cxxRecordDecl(ours, macro, isDefinition()).bind("test")
 match tagDecl(ours, isDefinition(), unless(macro), unless(cxxRecordDecl(isLambda()))).bind("type")
+match enumDecl(ours, unless(isScoped()), unless(isExpansionInFileMatching("/libcoffin/include/coffin/coffin.h"))).bind("plain")
 match typedefNameDecl(ours).bind("type")
 match fieldDecl(ours, unless(macro)).bind("property")
 match varDecl(ours, unless(macro), hasParent(recordDecl())).bind("property")
@@ -75,6 +76,7 @@ type declaration struct {
 	result     bool // it returns a value
 	throws     bool // its body has a throw expression
 	definition bool // it is a definition that a header must not have
+	plain      bool // it is an enum without class, outside the C interface
 }
 
 // buildQueries returns the full input for clang-query. It has one query for
@@ -151,6 +153,8 @@ func parseDeclarations(root, output string) map[place]*declaration {
 			current.result = true
 		case "throws":
 			current.throws = true
+		case "plain":
+			current.plain = true
 		case "definition":
 			current.definition = true
 		default:
@@ -184,6 +188,9 @@ func checkComments(root string, declarations map[place]*declaration) []Failure {
 		problems := commentProblems(d, comment, declarationText(files[where.file], where))
 		if d.kind == "function" && throwing[signature(where, d, comment)] && !throwsTag.MatchString(comment) {
 			problems = append(problems, "the comment has no @throws, but the function throws an exception")
+		}
+		if d.plain {
+			problems = append(problems, "use enum class: only the C interface needs a plain enum")
 		}
 		if d.definition {
 			problems = append(problems, "definition in a header: move it to the .cpp file")

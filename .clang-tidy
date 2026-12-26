@@ -8,7 +8,8 @@
 # llvmlibc-*: rules for the source of LLVM's own C library. They forbid system
 #   headers and other namespaces, but libcoffin is linked with glibc and libc++.
 # altera-*: rules for OpenCL kernels on FPGAs. They ask for unrolled loops and
-#   packed structures, but libcoffin runs on a CPU.
+#   packed structures, but libcoffin runs on a CPU. They conflict with no rule,
+#   but they do not apply to this project. The project owner approved this.
 # fuchsia-default-arguments-calls: forbids calls of the standard library that
 #   use its default arguments, such as the constructors of std::ofstream.
 # cppcoreguidelines-pro-type-vararg, hicpp-vararg: forbid open(), prctl() and
@@ -17,7 +18,8 @@
 #   unit_, integration_ and e2e_, which each test must have.
 #
 # cppcoreguidelines-use-enum-class: the C interface needs a plain enum, because
-#   C has no enum class.
+#   C has no enum class. For all other files, go run ./tools lint has its own
+#   check that requires enum class.
 #
 # Conflicts with another check:
 #

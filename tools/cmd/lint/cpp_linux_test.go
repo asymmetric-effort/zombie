@@ -167,6 +167,10 @@ using Alias = int;  // want: the comment has no @name
 /// @brief An enumeration.
 enum class Color { Red };  // want: @name Wrong is not the name of the type
 
+/// @name Plain
+/// @brief An enumeration.
+enum Plain { First };  // want: use enum class: only the C interface needs a plain enum
+
 /* @name inlined @brief An ordinary comment. */
 inline void inlined() {}  // want: definition in a header: move it to the .cpp file; function has no Doxygen comment
 
