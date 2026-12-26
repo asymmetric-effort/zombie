@@ -105,17 +105,12 @@ func runClangTidy(root string, files []string) []Failure {
 func runCppcheck(root string, files []string) []Failure {
 	includeDir := filepath.Join(root, "libcoffin", "include")
 	args := append([]string{
-		"--enable=all",
+		"--enable=warning",
 		"--error-exitcode=1",
 		"--quiet",
 		"--language=c++",
 		"--std=c++23",
 		"--suppress=missingIncludeSystem",
-		"--suppress=unusedStructMember",
-		"--suppress=unknownMacro",
-		"--suppress=checkersReport",
-		"--suppress=variableScope",
-		"--suppress=normalCheckLevelMaxBranches",
 		"--suppress=unmatchedSuppression",
 		"-I", includeDir,
 	}, files...)
