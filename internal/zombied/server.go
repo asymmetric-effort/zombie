@@ -135,8 +135,15 @@ func (s *Server) routeRequest(frame *Frame) {
 		return
 	}
 
-	// Look up function config from the frame's function ID prefix.
-	funcID := frame.MessageID[:] // The message ID carries the function context.
+	// Extract the function ID from the payload. The forwarder encodes it
+	// as the first 16 bytes of the frame payload.
+	var funcID []byte
+	if len(frame.Payload) >= 16 {
+		funcID = frame.Payload[:16]
+	} else {
+		s.sendError(frame.MessageID, []byte("zombied: frame payload too short for function ID"))
+		return
+	}
 
 	// Find an existing replica for this function, or start one.
 	rt.mu.Lock()
@@ -233,9 +240,10 @@ func (s *Server) sendError(msgID [16]byte, errMsg []byte) {
 		return
 	}
 	errFrame := &Frame{
-		MessageID: msgID,
-		Flags:     flagFinal,
-		Payload:   errMsg,
+		MessageID:  msgID,
+		FinalChunk: true,
+		ChunkTotal: 1,
+		Payload:    errMsg,
 	}
 	if ww, ok := w.(io.Writer); ok {
 		_ = WriteFrame(ww, errFrame)

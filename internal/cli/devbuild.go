@@ -3,6 +3,8 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 )
@@ -34,11 +36,22 @@ func runDevBuild(deps *Deps) error {
 	}
 	for _, fn := range config.Functions {
 		_, _ = fmt.Fprintf(deps.Stdout, "Generating main for %s...\n", string(fn.Name))
-		mainCode, err := deps.Build.GenerateMain(fn.Name, fn.EntryPoint)
+		mainCode, err := deps.Build.GenerateMain(fn.Source, fn.EntryPoint)
 		if err != nil {
 			return fmt.Errorf("%w: generate main for %s: %v", ErrDevBuildGenerate, string(fn.Name), err)
 		}
-		_ = mainCode
+
+		// Write generated main.go to a temp build directory. We don't write
+		// into the source directory to avoid polluting user code.
+		buildDir, mkErr := os.MkdirTemp("", "zombie-build-*")
+		if mkErr != nil {
+			return fmt.Errorf("%w: create temp dir: %v", ErrDevBuildGenerate, mkErr)
+		}
+		defer os.RemoveAll(buildDir)
+		mainPath := filepath.Join(buildDir, "main.go")
+		if err := os.WriteFile(mainPath, mainCode, 0o644); err != nil {
+			return fmt.Errorf("%w: write main for %s: %v", ErrDevBuildGenerate, string(fn.Name), err)
+		}
 
 		if len(fn.ProtoFile) > 0 {
 			_, _ = fmt.Fprintf(deps.Stdout, "Generating typed calls for %s...\n", string(fn.Name))
@@ -48,8 +61,8 @@ func runDevBuild(deps *Deps) error {
 		}
 
 		binaryName := camelToHyphen(fn.Name)
-		_, _ = fmt.Fprintf(deps.Stdout, "Building %s...\n", string(binaryName))
-		if _, err := deps.Build.BuildFunction(fn.Name, fn.Source, fn.EntryPoint, fn.ProtoFile); err != nil {
+		_, _ = fmt.Fprintf(deps.Stdout, "Building %s from %s...\n", string(binaryName), string(fn.Source))
+		if _, err := deps.Build.BuildFunction(binaryName, fn.Source, fn.EntryPoint, fn.ProtoFile); err != nil {
 			return fmt.Errorf("%w: build %s: %v", ErrDevBuildCompile, string(fn.Name), err)
 		}
 	}

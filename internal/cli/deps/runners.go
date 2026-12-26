@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 
 	"github.com/asymmetric-effort/zombie/internal/cli"
 )
@@ -41,22 +42,72 @@ func (r *ToolBuildRunner) BuildFunction(name []byte, source []byte, entryPoint [
 	return name, nil
 }
 
-// GenerateMain generates a main.go file for a function.
+// GenerateMain generates a main.go file for a function. The source path
+// is used to derive the Go import path relative to the module root.
 func (r *ToolBuildRunner) GenerateMain(name []byte, entryPoint []byte) ([]byte, error) {
+	// The name is the source directory path (e.g., "./functions/create-order").
+	// Convert to a Go import path under the module.
+	sourcePath := string(name)
+	// Read the module path from go.mod.
+	modData, err := os.ReadFile("go.mod")
+	if err != nil {
+		return nil, fmt.Errorf("generate main: read go.mod: %w", err)
+	}
+	var modulePath string
+	for _, line := range strings.Split(string(modData), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "module ") {
+			modulePath = strings.TrimPrefix(line, "module ")
+			break
+		}
+	}
+	if modulePath == "" {
+		return nil, fmt.Errorf("generate main: no module path in go.mod")
+	}
+
+	// Convert source path to import path.
+	importPath := modulePath + "/" + strings.TrimPrefix(sourcePath, "./")
+	// Derive the package name from the last path component.
+	parts := strings.Split(importPath, "/")
+	pkgName := parts[len(parts)-1]
+	// Go package names can't have hyphens — convert to underscores.
+	pkgAlias := strings.ReplaceAll(pkgName, "-", "_")
+
 	code := fmt.Sprintf(`package main
 
-import "%s"
+import (
+	"os"
+
+	%s "%s"
+	"github.com/asymmetric-effort/zombie/sdk/runtime"
+)
 
 func main() {
-	%s.%s()
+	run := runtime.Decorate(%s.%s)
+	exitCode, _ := run()
+	os.Exit(exitCode)
 }
-`, string(name), string(name), string(entryPoint))
+`, pkgAlias, importPath, pkgAlias, string(entryPoint))
 	return []byte(code), nil
 }
 
 // GenerateTypedCalls generates typed call wrappers from a proto file.
 func (r *ToolBuildRunner) GenerateTypedCalls(protoFile []byte) ([]byte, error) {
-	return []byte("// generated typed calls\n"), nil
+	if len(protoFile) == 0 {
+		return nil, nil
+	}
+	// Run protoc to generate Go code from the proto file.
+	cmd := exec.Command("protoc",
+		"--go_out=.", "--go_opt=paths=source_relative",
+		"--go-grpc_out=.", "--go-grpc_opt=paths=source_relative",
+		string(protoFile),
+	)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("protoc %s: %w", string(protoFile), err)
+	}
+	return []byte("// generated from " + string(protoFile) + "\n"), nil
 }
 
 // Verify interface compliance at compile time.

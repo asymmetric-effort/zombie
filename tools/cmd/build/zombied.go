@@ -112,8 +112,29 @@ func buildZombied(root, outDir, goarch string) error {
 
 	output := filepath.Join(binDir, "zombied")
 	pkg := "./cmd/zombied"
-	env := []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=" + goarch}
-	err := buildCmdRunner(root, env, "go", "build", "-o", output, "-ldflags", `-extldflags "-static"`, pkg)
+
+	// If libcoffin.a exists, build with cgo enabled for real container isolation.
+	libcoffinPath := filepath.Join(root, "libcoffin", "build", "lib", "libcoffin.a")
+	var env []string
+	var args []string
+	if _, statErr := os.Stat(libcoffinPath); statErr == nil {
+		fmt.Fprintln(os.Stdout, "build: zombied: using libcoffin (cgo enabled)")
+		includeDir := filepath.Join(root, "libcoffin", "include")
+		libDir := filepath.Dir(libcoffinPath)
+		env = []string{
+			"CGO_ENABLED=1",
+			"GOOS=linux",
+			"GOARCH=" + goarch,
+			fmt.Sprintf("CGO_CFLAGS=-I%s", includeDir),
+			fmt.Sprintf("CGO_LDFLAGS=-L%s -lcoffin -lc++ -lc++abi -lm", libDir),
+		}
+		args = []string{"build", "-tags", "cgo_coffin", "-o", output, pkg}
+	} else {
+		fmt.Fprintln(os.Stdout, "build: zombied: libcoffin not found, using process runtime (cgo disabled)")
+		env = []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=" + goarch}
+		args = []string{"build", "-o", output, "-ldflags", `-extldflags "-static"`, pkg}
+	}
+	err := buildCmdRunner(root, env, "go", args...)
 	if err != nil {
 		return fmt.Errorf("building zombied: %w", err)
 	}

@@ -2,6 +2,7 @@ package zombied
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"testing"
 )
@@ -131,7 +132,8 @@ func TestWriteFrameWriteError(t *testing.T) {
 
 // TestWriteFramePayloadWriteError verifies WriteFrame handles payload write errors.
 func TestWriteFramePayloadWriteError(t *testing.T) {
-	w := &failAfterNWriter{allowBytes: frameHeaderSize}
+	// Allow only the 4-byte length prefix, then fail on protobuf data.
+	w := &failAfterNWriter{allowBytes: frameLenSize}
 	f := &Frame{
 		Payload: []byte("test"),
 	}
@@ -150,9 +152,12 @@ func TestReadFrameTruncatedPayload(t *testing.T) {
 	}
 	_ = WriteFrame(&buf, f)
 
-	// Truncate the payload.
+	// Truncate after the length prefix but before the full protobuf data.
 	data := buf.Bytes()
-	truncated := bytes.NewReader(data[:frameHeaderSize])
+	if len(data) <= frameLenSize {
+		t.Fatal("frame too short to truncate")
+	}
+	truncated := bytes.NewReader(data[:frameLenSize+1]) // partial protobuf
 
 	_, err := ReadFrame(truncated)
 	if err == nil {
@@ -273,15 +278,11 @@ func TestRuntimeStartReplicaError(t *testing.T) {
 
 // TestReadFrameOversizePayloadLength verifies ReadFrame rejects oversized payload.
 func TestReadFrameOversizePayloadLength(t *testing.T) {
-	// Craft a header with payload length > maxFramePayload.
-	var hdr [frameHeaderSize]byte
-	// Set payload length to maxFramePayload + 1.
-	hdr[20] = byte((maxFramePayload + 1) & 0xFF)
-	hdr[21] = byte(((maxFramePayload + 1) >> 8) & 0xFF)
-	hdr[22] = byte(((maxFramePayload + 1) >> 16) & 0xFF)
-	hdr[23] = byte(((maxFramePayload + 1) >> 24) & 0xFF)
+	// Craft a length prefix that claims an oversized payload.
+	var lenBuf [frameLenSize]byte
+	binary.BigEndian.PutUint32(lenBuf[:], uint32(maxFramePayload+2048))
 
-	r := bytes.NewReader(hdr[:])
+	r := bytes.NewReader(lenBuf[:])
 	_, err := ReadFrame(r)
 	if !errors.Is(err, ErrFrameTooLarge) {
 		t.Errorf("ReadFrame(oversize) = %v, want ErrFrameTooLarge", err)

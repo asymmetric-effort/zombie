@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -86,7 +87,19 @@ func runJoin(deps *Deps, ip []byte, user []byte, fingerprint []byte) error {
 	if err != nil {
 		return fmt.Errorf("%w: sign: %v", ErrJoinCert, err)
 	}
-	if err := deps.SSH.Upload(certData, []byte("/etc/zombie/cert.pem")); err != nil {
+	// Write cert to a temp file, upload it, then delete the temp file.
+	tmpFile, err := os.CreateTemp("", "zombie-cert-*.pem")
+	if err != nil {
+		return fmt.Errorf("%w: create temp: %v", ErrJoinCert, err)
+	}
+	tmpPath := tmpFile.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmpFile.Write(certData); err != nil {
+		tmpFile.Close()
+		return fmt.Errorf("%w: write temp: %v", ErrJoinCert, err)
+	}
+	tmpFile.Close()
+	if err := deps.SSH.Upload([]byte(tmpPath), []byte("/etc/zombie/cert.pem")); err != nil {
 		return fmt.Errorf("%w: upload: %v", ErrJoinCert, err)
 	}
 	if err := deps.Systemd.EnableUnit(deps.SSH, []byte("zombied")); err != nil {
