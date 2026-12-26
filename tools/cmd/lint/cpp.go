@@ -74,7 +74,8 @@ func runClangTidy(root string, files []string) []Failure {
 		if hasExtension(f, ".h", ".hpp") {
 			continue
 		}
-		args := []string{f, "--", "-std=c++23"}
+		includeDir := root + "/libcoffin/include"
+		args := []string{f, "--", "-std=c++23", "-I" + includeDir, "-I" + root + "/libcoffin/src"}
 		out, stderr, err := cppCmdRunner(root, "clang-tidy", args...)
 		if err != nil {
 			combined := string(out) + string(stderr)
@@ -95,7 +96,8 @@ func runClangTidy(root string, files []string) []Failure {
 
 // runCppcheck runs cppcheck on all C++ files.
 func runCppcheck(root string, files []string) []Failure {
-	args := append([]string{"--enable=all", "--error-exitcode=1", "--quiet"}, files...)
+	includeDir := root + "/libcoffin/include"
+	args := append([]string{"--enable=all", "--error-exitcode=1", "--quiet", "-I", includeDir}, files...)
 	_, stderr, _ := cppCmdRunner(root, "cppcheck", args...)
 	var failures []Failure
 	for _, line := range strings.Split(string(stderr), "\n") {
