@@ -7,6 +7,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/asymmetric-effort/zombie/internal/cron"
+	cronpb "github.com/asymmetric-effort/zombie/proto/cron"
 	sdklog "github.com/asymmetric-effort/zombie/sdk/log"
 	"google.golang.org/grpc"
 )
@@ -56,7 +58,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "zombie-cron: failed to listen for gRPC: %v\n", err)
 		os.Exit(1)
 	}
+	claimStore := cron.NewClaimStore(5 * time.Minute)
 	grpcServer := grpc.NewServer()
+	cronpb.RegisterCronServer(grpcServer, &cronService{
+		hostID:     hostID,
+		claimStore: claimStore,
+	})
 	go func() {
 		if serveErr := grpcServer.Serve(grpcListener); serveErr != nil {
 			sdklog.Emergency([]byte("zombie-cron: gRPC server error"), map[string][]byte{"error": []byte(serveErr.Error())})
@@ -87,7 +94,6 @@ func main() {
 }
 
 // readHostID reads the host ID from the ZOMBIE_HOST_ID environment variable.
-// In production, this would be read from zombie-cfg.
 func readHostID() [16]byte {
 	var id [16]byte
 	val := os.Getenv("ZOMBIE_HOST_ID")
@@ -95,4 +101,93 @@ func readHostID() [16]byte {
 		copy(id[:], []byte(val)[:16])
 	}
 	return id
+}
+
+// cronService implements the gRPC CronServer interface.
+type cronService struct {
+	cronpb.UnimplementedCronServer
+	hostID     [16]byte
+	claimStore *cron.ClaimStore
+}
+
+// RequestClaim handles an incoming claim request from another host.
+func (s *cronService) RequestClaim(_ context.Context, req *cronpb.ClaimRequest) (*cronpb.ClaimResponse, error) {
+	var funcID [16]byte
+	copy(funcID[:], req.FunctionId)
+	var requesterID [16]byte
+	copy(requesterID[:], req.RequestingHostId)
+
+	key := cron.ClaimKey{
+		FunctionID:    funcID,
+		ScheduledTime: time.Unix(0, req.ScheduledTimeUnixNano),
+	}
+
+	err := s.claimStore.AddGrant(key, s.hostID, requesterID)
+	if err != nil {
+		return &cronpb.ClaimResponse{Granted: false}, nil
+	}
+
+	return &cronpb.ClaimResponse{
+		Granted:        true,
+		ExpiryUnixNano: time.Now().Add(5 * time.Minute).UnixNano(),
+	}, nil
+}
+
+// RenewClaim renews an existing claim grant.
+func (s *cronService) RenewClaim(_ context.Context, req *cronpb.RenewRequest) (*cronpb.RenewResponse, error) {
+	var funcID [16]byte
+	copy(funcID[:], req.FunctionId)
+	key := cron.ClaimKey{
+		FunctionID:    funcID,
+		ScheduledTime: time.Unix(0, req.ScheduledTimeUnixNano),
+	}
+
+	claim := s.claimStore.GetClaim(key)
+	if claim == nil {
+		return &cronpb.RenewResponse{Renewed: false}, nil
+	}
+
+	var holderID [16]byte
+	copy(holderID[:], req.HolderHostId)
+	grant, ok := claim.Grants[s.hostID]
+	if !ok || grant.GrantedTo != holderID {
+		return &cronpb.RenewResponse{Renewed: false}, nil
+	}
+
+	newExpiry := time.Now().Add(5 * time.Minute)
+	grant.ExpiresAt = newExpiry
+	return &cronpb.RenewResponse{
+		Renewed:        true,
+		ExpiryUnixNano: newExpiry.UnixNano(),
+	}, nil
+}
+
+// RecordInvocation records the state of an invocation.
+func (s *cronService) RecordInvocation(_ context.Context, req *cronpb.InvocationRecord) (*cronpb.RecordResponse, error) {
+	var funcID [16]byte
+	copy(funcID[:], req.FunctionId)
+	var hostID [16]byte
+	copy(hostID[:], req.HostId)
+
+	key := cron.ClaimKey{
+		FunctionID:    funcID,
+		ScheduledTime: time.Unix(0, req.ScheduledTimeUnixNano),
+	}
+
+	var state cron.ClaimState
+	switch req.State {
+	case cronpb.InvocationState_INVOCATION_STATE_STARTED:
+		state = cron.ClaimStateStarted
+	case cronpb.InvocationState_INVOCATION_STATE_COMPLETE:
+		state = cron.ClaimStateComplete
+	case cronpb.InvocationState_INVOCATION_STATE_FAILED:
+		state = cron.ClaimStateFailed
+	default:
+		return &cronpb.RecordResponse{Accepted: false}, nil
+	}
+
+	if err := s.claimStore.SetState(key, hostID, state); err != nil {
+		return &cronpb.RecordResponse{Accepted: false}, nil
+	}
+	return &cronpb.RecordResponse{Accepted: true}, nil
 }
