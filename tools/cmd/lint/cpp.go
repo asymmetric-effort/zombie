@@ -75,6 +75,11 @@ func runClangTidy(root string, files []string) []Failure {
 		if hasExtension(f, ".h", ".hpp") {
 			continue
 		}
+		// Skip test files — they depend on GoogleTest which is fetched
+		// by CMake at build time, not installed system-wide.
+		if strings.Contains(f, "/test/") || strings.Contains(f, "test_") {
+			continue
+		}
 		includeDir := filepath.Join(root, "libcoffin", "include")
 		srcDir := filepath.Join(root, "libcoffin", "src")
 		args := []string{f, "--", "-std=c++23", "-stdlib=libc++", "-I" + includeDir, "-I" + srcDir}
