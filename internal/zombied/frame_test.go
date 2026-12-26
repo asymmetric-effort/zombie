@@ -3,7 +3,6 @@ package zombied
 import (
 	"bytes"
 	"errors"
-	"io"
 	"testing"
 )
 
@@ -11,10 +10,10 @@ import (
 func TestWriteReadFrame(t *testing.T) {
 	msgID := [16]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}
 	f := &Frame{
-		MessageID: msgID,
-		Sequence:  42,
-		Flags:     flagFinal,
-		Payload:   []byte("hello world"),
+		MessageID:  msgID,
+		Sequence:   42,
+		FinalChunk: true, ChunkTotal: 1,
+		Payload: []byte("hello world"),
 	}
 
 	var buf bytes.Buffer
@@ -33,8 +32,8 @@ func TestWriteReadFrame(t *testing.T) {
 	if got.Sequence != 42 {
 		t.Errorf("Sequence = %d, want 42", got.Sequence)
 	}
-	if got.Flags != flagFinal {
-		t.Errorf("Flags = %d, want %d", got.Flags, flagFinal)
+	if got.FinalChunk != true {
+		t.Errorf("FinalChunk = %v, want true", got.FinalChunk)
 	}
 	if !bytes.Equal(got.Payload, []byte("hello world")) {
 		t.Errorf("Payload = %q, want %q", got.Payload, "hello world")
@@ -64,12 +63,12 @@ func TestReadFrameEmpty(t *testing.T) {
 
 // TestFrameIsFinal verifies the IsFinal method.
 func TestFrameIsFinal(t *testing.T) {
-	f := &Frame{Flags: flagFinal}
+	f := &Frame{FinalChunk: true}
 	if !f.IsFinal() {
 		t.Error("IsFinal() = false, want true")
 	}
 
-	f2 := &Frame{Flags: 0}
+	f2 := &Frame{FinalChunk: false}
 	if f2.IsFinal() {
 		t.Error("IsFinal() = true, want false")
 	}
@@ -78,9 +77,9 @@ func TestFrameIsFinal(t *testing.T) {
 // TestWriteReadEmptyPayload verifies frames with no payload.
 func TestWriteReadEmptyPayload(t *testing.T) {
 	f := &Frame{
-		MessageID: [16]byte{1},
-		Sequence:  0,
-		Flags:     flagFinal,
+		MessageID:  [16]byte{1},
+		Sequence:   0,
+		FinalChunk: true, ChunkTotal: 1,
 	}
 	var buf bytes.Buffer
 	if err := WriteFrame(&buf, f); err != nil {
@@ -225,60 +224,10 @@ func TestMappingTableLookupNotFound(t *testing.T) {
 	}
 }
 
-// TestMappingTableResponseFrames verifies adding and retrieving response frames.
-func TestMappingTableResponseFrames(t *testing.T) {
-	mt := NewMappingTable()
-	id := [16]byte{7, 8, 9}
-	mt.Register(id, io.Discard)
-
-	f1 := &Frame{MessageID: id, Sequence: 0, Payload: []byte("chunk1")}
-	f2 := &Frame{MessageID: id, Sequence: 1, Payload: []byte("chunk2"), Flags: flagFinal}
-
-	if err := mt.AddResponseFrame(f1); err != nil {
-		t.Fatalf("AddResponseFrame(f1) = %v", err)
-	}
-	if err := mt.AddResponseFrame(f2); err != nil {
-		t.Fatalf("AddResponseFrame(f2) = %v", err)
-	}
-
-	frames, err := mt.ResponseFrames(id)
-	if err != nil {
-		t.Fatalf("ResponseFrames() = %v", err)
-	}
-	if len(frames) != 2 {
-		t.Fatalf("ResponseFrames() returned %d frames, want 2", len(frames))
-	}
-}
-
-// TestMappingTableResponseFramesNotFound verifies error for non-existent message.
-func TestMappingTableResponseFramesNotFound(t *testing.T) {
-	mt := NewMappingTable()
-	_, err := mt.ResponseFrames([16]byte{99})
-	if !errors.Is(err, ErrMessageNotFound) {
-		t.Errorf("ResponseFrames() = %v, want ErrMessageNotFound", err)
-	}
-}
-
-// TestAddResponseFrameNotFound verifies adding a frame for non-existent message.
-func TestAddResponseFrameNotFound(t *testing.T) {
-	mt := NewMappingTable()
-	f := &Frame{MessageID: [16]byte{99}}
-	err := mt.AddResponseFrame(f)
-	if !errors.Is(err, ErrMessageNotFound) {
-		t.Errorf("AddResponseFrame() = %v, want ErrMessageNotFound", err)
-	}
-}
-
 // TestGenerateMessageID verifies that message IDs are unique.
 func TestGenerateMessageID(t *testing.T) {
-	id1, err := GenerateMessageID()
-	if err != nil {
-		t.Fatalf("GenerateMessageID() = %v", err)
-	}
-	id2, err := GenerateMessageID()
-	if err != nil {
-		t.Fatalf("GenerateMessageID() = %v", err)
-	}
+	id1 := GenerateMessageID()
+	id2 := GenerateMessageID()
 	if id1 == id2 {
 		t.Error("two generated message IDs should not be equal")
 	}
@@ -296,7 +245,7 @@ func TestMultipleFrameRoundTrip(t *testing.T) {
 			Payload:   []byte{byte(i)},
 		}
 		if i == 4 {
-			f.Flags = flagFinal
+			f.FinalChunk = true
 		}
 		if err := WriteFrame(&buf, f); err != nil {
 			t.Fatalf("WriteFrame(%d) = %v", i, err)

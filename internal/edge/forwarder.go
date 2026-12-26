@@ -7,11 +7,17 @@ import (
 	"io"
 	"net"
 	"sync"
+
+	framepb "github.com/asymmetric-effort/zombie/proto/frame"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
 	// defaultZombiedSocket is the default local zombied Unix socket path.
 	defaultZombiedSocket = "/var/run/zombie/zombied.sock"
+
+	// frameLenSize is the size of the length prefix (4 bytes, big-endian).
+	frameLenSize = 4
 )
 
 // Errors returned by the forwarder.
@@ -55,6 +61,39 @@ func NewZombiedForwarder(cfg ZombiedForwarderConfig) *ZombiedForwarder {
 	}
 }
 
+// writeProtoFrame writes a length-prefixed protobuf frame to a connection.
+func writeProtoFrame(conn net.Conn, f *framepb.Frame) error {
+	data, err := proto.Marshal(f)
+	if err != nil {
+		return fmt.Errorf("marshal frame: %w", err)
+	}
+	lenBuf := make([]byte, frameLenSize)
+	binary.BigEndian.PutUint32(lenBuf, uint32(len(data)))
+	if _, err := conn.Write(lenBuf); err != nil {
+		return err
+	}
+	_, err = conn.Write(data)
+	return err
+}
+
+// readProtoFrame reads a length-prefixed protobuf frame from a connection.
+func readProtoFrame(conn net.Conn) (*framepb.Frame, error) {
+	lenBuf := make([]byte, frameLenSize)
+	if _, err := io.ReadFull(conn, lenBuf); err != nil {
+		return nil, err
+	}
+	length := binary.BigEndian.Uint32(lenBuf)
+	data := make([]byte, length)
+	if _, err := io.ReadFull(conn, data); err != nil {
+		return nil, err
+	}
+	var f framepb.Frame
+	if err := proto.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("unmarshal frame: %w", err)
+	}
+	return &f, nil
+}
+
 // Forward sends a request to the zombied on the given host and returns
 // the response.
 func (f *ZombiedForwarder) Forward(hostID []byte, req *Request) (*Response, error) {
@@ -71,42 +110,27 @@ func (f *ZombiedForwarder) Forward(hostID []byte, req *Request) (*Response, erro
 	}
 	defer conn.Close()
 
-	// Serialize the request as a frame.
+	// Build a protobuf frame with the request payload.
 	payload := serializeRequest(req)
-	msgID := req.MessageID
-
-	// Write frame header: [16 bytes msgID][4 bytes seq][4 bytes len][1 byte flags][payload].
-	var hdr [25]byte
-	copy(hdr[:16], msgID[:])
-	binary.LittleEndian.PutUint32(hdr[16:20], 0) // seq 0
-	binary.LittleEndian.PutUint32(hdr[20:24], uint32(len(payload)))
-	hdr[24] = 0x01 // flagFinal
-
-	if _, err := conn.Write(hdr[:]); err != nil {
-		return nil, fmt.Errorf("edge forwarder: write header: %w", err)
+	pf := &framepb.Frame{
+		Type:       framepb.FrameType_FRAME_TYPE_REQUEST,
+		MessageId:  req.MessageID[:],
+		Data:       payload,
+		ChunkTotal: 1,
+		FinalChunk: true,
 	}
-	if len(payload) > 0 {
-		if _, err := conn.Write(payload); err != nil {
-			return nil, fmt.Errorf("edge forwarder: write payload: %w", err)
-		}
+
+	if err := writeProtoFrame(conn, pf); err != nil {
+		return nil, fmt.Errorf("edge forwarder: write: %w", err)
 	}
 
 	// Read the response frame.
-	var respHdr [25]byte
-	if _, err := io.ReadFull(conn, respHdr[:]); err != nil {
-		return nil, fmt.Errorf("edge forwarder: read response header: %w", err)
+	respFrame, err := readProtoFrame(conn)
+	if err != nil {
+		return nil, fmt.Errorf("edge forwarder: read: %w", err)
 	}
 
-	respLen := binary.LittleEndian.Uint32(respHdr[20:24])
-	var respPayload []byte
-	if respLen > 0 {
-		respPayload = make([]byte, respLen)
-		if _, err := io.ReadFull(conn, respPayload); err != nil {
-			return nil, fmt.Errorf("edge forwarder: read response payload: %w", err)
-		}
-	}
-
-	return deserializeResponse(respPayload), nil
+	return deserializeResponse(respFrame.Data), nil
 }
 
 // ForwardStream opens a bidirectional stream to the given host for raw
@@ -125,12 +149,13 @@ func (f *ZombiedForwarder) ForwardStream(hostID []byte, funcID []byte) (StreamCo
 	}
 
 	// Send a stream initiation frame with the function ID.
-	var hdr [25]byte
-	copy(hdr[:16], funcID)
-	binary.LittleEndian.PutUint32(hdr[16:20], 0)
-	binary.LittleEndian.PutUint32(hdr[20:24], 0)
-	hdr[24] = 0x02 // stream flag
-	if _, err := conn.Write(hdr[:]); err != nil {
+	pf := &framepb.Frame{
+		Type:       framepb.FrameType_FRAME_TYPE_REQUEST,
+		MessageId:  funcID,
+		FinalChunk: false, // stream, not single request
+	}
+
+	if err := writeProtoFrame(conn, pf); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("edge forwarder: stream init: %w", err)
 	}
@@ -138,15 +163,12 @@ func (f *ZombiedForwarder) ForwardStream(hostID []byte, funcID []byte) (StreamCo
 	return &streamConn{conn: conn}, nil
 }
 
-// Close closes the forwarder and prevents new connections.
-func (f *ZombiedForwarder) Close() {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.closed = true
-}
-
-// dialHost connects to the zombied on the given host.
+// dialHost connects to zombied on the given host. For the local host,
+// it uses the Unix socket. For remote hosts, it would use gRPC but
+// currently only local forwarding is implemented.
 func (f *ZombiedForwarder) dialHost(hostID []byte) (net.Conn, error) {
+	// For now, always use the local socket. Remote forwarding will
+	// go through the zombie-edge gRPC Forward RPC on the target host.
 	conn, err := net.Dial("unix", string(f.socketPath))
 	if err != nil {
 		return nil, fmt.Errorf("edge forwarder: dial zombied: %w", err)
@@ -154,45 +176,54 @@ func (f *ZombiedForwarder) dialHost(hostID []byte) (net.Conn, error) {
 	return conn, nil
 }
 
-// serializeRequest serializes a Request into a byte slice for the frame
-// protocol. Format: [method][space][path][newline][body].
+// Close shuts down the forwarder.
+func (f *ZombiedForwarder) Close() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = true
+}
+
+// serializeRequest converts a Request to a byte payload for the frame.
+// Format: [16B functionID][method\n][path\n][host\n][body]
 func serializeRequest(req *Request) []byte {
 	var buf []byte
+	buf = append(buf, req.FunctionID[:]...)
 	buf = append(buf, []byte(req.Method)...)
-	buf = append(buf, ' ')
+	buf = append(buf, '\n')
 	buf = append(buf, []byte(req.Path)...)
+	buf = append(buf, '\n')
+	buf = append(buf, []byte(req.Host)...)
+	buf = append(buf, '\n')
+	// Headers as key: value\n pairs, terminated by empty line
+	for k, vals := range req.Headers {
+		for _, v := range vals {
+			buf = append(buf, []byte(k+": "+v)...)
+			buf = append(buf, '\n')
+		}
+	}
 	buf = append(buf, '\n')
 	buf = append(buf, req.Body...)
 	return buf
 }
 
-// deserializeResponse converts a response payload back into a Response.
-func deserializeResponse(payload []byte) *Response {
-	if len(payload) == 0 {
+// deserializeResponse converts a byte payload from a frame to a Response.
+func deserializeResponse(data []byte) *Response {
+	if len(data) == 0 {
 		return &Response{StatusCode: 200}
 	}
+	// For now, the response body is the entire payload.
+	// A more complete implementation would parse status code and headers.
 	return &Response{
 		StatusCode: 200,
-		Body:       payload,
+		Body:       data,
 	}
 }
 
-// streamConn wraps a net.Conn to implement the StreamConn interface.
+// streamConn wraps a net.Conn for bidirectional streaming.
 type streamConn struct {
 	conn net.Conn
 }
 
-// Read reads data from the stream.
-func (sc *streamConn) Read(p []byte) (int, error) {
-	return sc.conn.Read(p)
-}
-
-// Write writes data to the stream.
-func (sc *streamConn) Write(p []byte) (int, error) {
-	return sc.conn.Write(p)
-}
-
-// Close closes the stream.
-func (sc *streamConn) Close() error {
-	return sc.conn.Close()
-}
+func (s *streamConn) Read(p []byte) (int, error)  { return s.conn.Read(p) }
+func (s *streamConn) Write(p []byte) (int, error) { return s.conn.Write(p) }
+func (s *streamConn) Close() error                { return s.conn.Close() }
