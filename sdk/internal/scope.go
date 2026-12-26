@@ -24,6 +24,10 @@ var (
 
 	// Done is the channel that carries the final result of the invocation.
 	Done chan error
+
+	// ActiveConn is the active connection for the current invocation.
+	// Other SDK packages use this to access the logs, stats, and cfg sockets.
+	ActiveConn *Conn
 )
 
 // Bind sets the scope variables for the current invocation.
@@ -54,4 +58,5 @@ func Reset() {
 	In = nil
 	Out = nil
 	Done = nil
+	ActiveConn = nil
 }
