@@ -137,6 +137,10 @@ Every type of file in the repository has a linter. Plain text files (LICENSE, .g
 3. Build the zombied binary with libcoffin linked in and containers embedded
 4. Build the zombie CLI binary
 
+The zombied container needs its own zombied binary, which cannot have the containers embedded. Step 2 therefore builds one without them, in `build/runtime/`. Step 3 embeds the containers from `build/containers/` with `go build -overlay` and the `embed_bundles` build tag.
+
+A missing tool, library, binary or container fails the build. The integration tests of the build run the real compilers, so on Linux `go run ./tools test` needs the same tools.
+
 ## Testing
 
 All testing is automated. No manual tests.

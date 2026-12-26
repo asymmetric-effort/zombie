@@ -32,8 +32,8 @@ The cluster is **fully decentralized** with no leader election and no single poi
 ### Prerequisites
 
 - Go 1.27+
-- Clang/LLVM (C++23 support)
-- CMake and Ninja
+- Clang/LLVM (C++23 support), with libc++ and libc++abi
+- CMake 3.25+ and Ninja
 - Linux (arm64 for production, amd64 for local development)
 
 ### Build

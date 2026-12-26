@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/asymmetric-effort/zombie/internal/bundles"
 	"github.com/asymmetric-effort/zombie/internal/launcher"
 	"github.com/asymmetric-effort/zombie/internal/zombied"
 	"github.com/spf13/cobra"
@@ -45,6 +46,9 @@ func startCmd() *cobra.Command {
 		Use:   "start",
 		Short: "Start all service containers and the zombied runtime",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := bundles.Extract(bundleDir); err != nil {
+				return fmt.Errorf("start: %w", err)
+			}
 			rt := zombied.NewDefaultContainerRuntime()
 			l := launcher.NewLauncher(rt, bundleDir)
 			if err := l.Start(); err != nil {

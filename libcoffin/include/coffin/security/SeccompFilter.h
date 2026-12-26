@@ -23,7 +23,7 @@ namespace coffin::security {
  *        the system calls needed by a Go program.
  *
  * The filter is constructed as a classic BPF program that checks the
- * syscall number on the x86_64 architecture. Allowed syscalls return
+ * syscall number on the architecture of the build. Allowed syscalls return
  * SECCOMP_RET_ALLOW; all others return SECCOMP_RET_KILL_PROCESS.
  *
  * The filter must be applied after all other security measures

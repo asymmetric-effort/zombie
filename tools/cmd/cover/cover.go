@@ -103,9 +103,9 @@ func runGoCoverage(root string) (float64, bool, error) {
 	args := []string{"test", "-coverprofile=" + coverFile, "-covermode=atomic"}
 	args = append(args, pkgs...)
 
-	_, _, err = coverCmdRunner(root, "go", args...)
+	stdout, stderr, err := coverCmdRunner(root, "go", args...)
 	if err != nil {
-		return 0, true, fmt.Errorf("go test with coverage: %w", err)
+		return 0, true, fmt.Errorf("go test with coverage: %w\n%s%s", err, stdout, stderr)
 	}
 
 	// Parse coverage percentage from the profile.

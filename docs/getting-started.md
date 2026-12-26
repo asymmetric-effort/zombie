@@ -7,8 +7,8 @@ This guide walks through building Zombie, running the local development environm
 | Requirement | Version | Notes |
 |---|---|---|
 | Go | 1.27+ | Required for all Zombie code |
-| Clang/LLVM | C++23 support | Required for libcoffin |
-| CMake | 3.20+ | Builds libcoffin |
+| Clang/LLVM | C++23 support | Required for libcoffin, with the static libraries of libc++ and libc++abi |
+| CMake | 3.25+ | Builds libcoffin |
 | Ninja | Any recent | Build system for CMake |
 | Linux | arm64 (production) or amd64 (development) | Only Linux is supported |
 
@@ -43,7 +43,9 @@ This runs four steps in order:
 3. Builds the zombied binary with libcoffin linked in and service containers embedded
 4. Builds the zombie CLI binary
 
-The binaries are placed in `build/bin/`.
+The binaries are placed in `build/bin/`. The build fails if a tool from the table above is missing. It runs only on Linux, because libcoffin uses Linux system calls.
+
+`zombied start` extracts the embedded containers to `/opt/zombie/bundles`, or to the directory in `--bundle-dir`. A zombied binary that was built with `go build` has no containers and does not start.
 
 Run the linter and tests:
 

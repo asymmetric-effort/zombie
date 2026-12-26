@@ -19,13 +19,22 @@
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 
+#if defined(__x86_64__)
+#define COFFIN_AUDIT_ARCH AUDIT_ARCH_X86_64
+#elif defined(__aarch64__)
+#define COFFIN_AUDIT_ARCH AUDIT_ARCH_AARCH64
+#else
+#error "libcoffin supports only arm64 and x86_64"
+#endif
+
 namespace coffin::security {
 
 /**
  * @name SeccompFilter
  * @brief Construct a SeccompFilter with the default allowed syscall list.
  *
- * The default list includes all syscalls needed by a Go runtime on x86_64.
+ * The default list includes all syscalls needed by a Go runtime on the
+ * architecture that libcoffin is compiled for.
  */
 SeccompFilter::SeccompFilter() {
     allowed_syscalls_ = {
@@ -45,9 +54,6 @@ SeccompFilter::SeccompFilter() {
         SYS_pwrite64,
         SYS_readv,
         SYS_writev,
-        SYS_access,
-        SYS_pipe,
-        SYS_select,
         SYS_sched_yield,
         SYS_mremap,
         SYS_msync,
@@ -56,11 +62,8 @@ SeccompFilter::SeccompFilter() {
         SYS_shmat,
         SYS_shmctl,
         SYS_dup,
-        SYS_dup2,
-        SYS_pause,
         SYS_nanosleep,
         SYS_getitimer,
-        SYS_alarm,
         SYS_setitimer,
         SYS_getpid,
         SYS_socket,
@@ -79,7 +82,6 @@ SeccompFilter::SeccompFilter() {
         SYS_setsockopt,
         SYS_getsockopt,
         SYS_clone,
-        SYS_fork,
         SYS_execve,
         SYS_exit,
         SYS_wait4,
@@ -91,21 +93,10 @@ SeccompFilter::SeccompFilter() {
         SYS_fdatasync,
         SYS_truncate,
         SYS_ftruncate,
-        SYS_getdents,
         SYS_getcwd,
         SYS_chdir,
-        SYS_rename,
-        SYS_mkdir,
-        SYS_rmdir,
-        SYS_link,
-        SYS_unlink,
-        SYS_symlink,
-        SYS_readlink,
-        SYS_chmod,
         SYS_fchmod,
-        SYS_chown,
         SYS_fchown,
-        SYS_lchown,
         SYS_umask,
         SYS_gettimeofday,
         SYS_getrlimit,
@@ -118,7 +109,6 @@ SeccompFilter::SeccompFilter() {
         SYS_getegid,
         SYS_setpgid,
         SYS_getppid,
-        SYS_getpgrp,
         SYS_setsid,
         SYS_getgroups,
         SYS_setgroups,
@@ -126,9 +116,7 @@ SeccompFilter::SeccompFilter() {
         SYS_mlock,
         SYS_munlock,
         SYS_futex,
-        SYS_epoll_create,
         SYS_epoll_ctl,
-        SYS_epoll_wait,
         SYS_openat,
         SYS_mkdirat,
         SYS_newfstatat,
@@ -147,10 +135,47 @@ SeccompFilter::SeccompFilter() {
         SYS_exit_group,
         SYS_set_tid_address,
         SYS_set_robust_list,
-        SYS_arch_prctl,
         SYS_tgkill,
         SYS_clock_gettime,
         SYS_clock_nanosleep,
+        // Calls that replace the x86_64-only calls below. arm64 has only these.
+        SYS_faccessat,
+        SYS_pselect6,
+        SYS_ppoll,
+        SYS_dup3,
+        SYS_getdents64,
+        SYS_linkat,
+        SYS_symlinkat,
+        SYS_readlinkat,
+        SYS_fchmodat,
+        SYS_fchownat,
+        SYS_getpgid,
+        SYS_epoll_pwait,
+#if defined(__x86_64__)
+        // Older calls that exist on x86_64 and not on arm64.
+        SYS_access,
+        SYS_pipe,
+        SYS_select,
+        SYS_dup2,
+        SYS_pause,
+        SYS_alarm,
+        SYS_fork,
+        SYS_getdents,
+        SYS_rename,
+        SYS_mkdir,
+        SYS_rmdir,
+        SYS_link,
+        SYS_unlink,
+        SYS_symlink,
+        SYS_readlink,
+        SYS_chmod,
+        SYS_chown,
+        SYS_lchown,
+        SYS_getpgrp,
+        SYS_epoll_create,
+        SYS_epoll_wait,
+        SYS_arch_prctl,
+#endif
     };
 
     // Sort for deterministic BPF program generation.
@@ -168,7 +193,7 @@ SeccompFilter::SeccompFilter() {
  *
  * The program structure:
  * 1. Load the architecture from seccomp_data.
- * 2. If not x86_64, kill the process.
+ * 2. If it is not the architecture of this build, kill the process.
  * 3. Load the syscall number from seccomp_data.
  * 4. For each allowed syscall, jump to ALLOW if matched.
  * 5. Default: KILL_PROCESS.
@@ -182,10 +207,10 @@ std::vector<struct sock_filter> SeccompFilter::buildProgram() const {
     // Load architecture (seccomp_data offset 4).
     prog.push_back(BPF_STMT(BPF_LD | BPF_W | BPF_ABS, 4));
 
-    // Check architecture is x86_64.
-    prog.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0));
+    // Check that the architecture is the one of this build.
+    prog.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, COFFIN_AUDIT_ARCH, 1, 0));
 
-    // Not x86_64: kill process.
+    // Another architecture: kill process.
     prog.push_back(BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS));
 
     // Load syscall number (seccomp_data offset 0).

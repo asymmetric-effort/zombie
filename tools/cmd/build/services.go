@@ -1,38 +1,42 @@
 package build
 
 import (
+	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
+
+	"github.com/asymmetric-effort/zombie/internal/launcher"
 )
 
-// services is the list of service binaries to build.
-var services = []string{
-	"zombie-edge",
-	"zombie-cron",
-	"zombie-cfg",
-	"zombie-hub",
-	"zombie-logs",
-	"zombie-stats",
+// serviceBinary returns the path of the binary for the container of a service.
+// The binary for the zombied container is not the zombied deliverable, which
+// has the containers embedded and so cannot be in one of them.
+func serviceBinary(outDir string, service launcher.ServiceName) string {
+	if isZombied(service) {
+		return filepath.Join(outDir, runtimeName, string(service))
+	}
+	return filepath.Join(outDir, binName, string(service))
 }
 
-// buildServices builds each service as a static Go binary.
-func buildServices(root, outDir, goarch string) error {
-	binDir := filepath.Join(outDir, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		return fmt.Errorf("creating bin directory: %w", err)
-	}
+// isZombied reports whether service is zombied.
+func isZombied(service launcher.ServiceName) bool {
+	return bytes.Equal(service, launcher.ServiceZombied)
+}
 
-	for _, svc := range services {
-		fmt.Fprintf(os.Stdout, "build: services: building %s\n", svc)
-		output := filepath.Join(binDir, svc)
-		pkg := "./cmd/" + svc
-		env := []string{"CGO_ENABLED=0", "GOOS=linux", "GOARCH=" + goarch}
-		err := buildCmdRunner(root, env, "go", "build", "-o", output, "-ldflags", `-extldflags "-static"`, pkg)
+// buildServices builds the static Go binaries of the seven services.
+func buildServices(root, outDir, goarch string) error {
+	for _, service := range launcher.AllServices {
+		fmt.Fprintf(buildStdout, "build: services: building %s\n", service)
+		output := serviceBinary(outDir, service)
+		var err error
+		if isZombied(service) {
+			err = goBuildZombied(root, outDir, output, goarch, "")
+		} else {
+			err = goBuild(root, output, goarch, "./cmd/"+string(service))
+		}
 		if err != nil {
-			return fmt.Errorf("building %s: %w", svc, err)
+			return fmt.Errorf("building %s: %w", service, err)
 		}
 	}
-
 	return nil
 }
