@@ -159,11 +159,12 @@ func (m *mockSigning) SignCertificate(csr []byte, d int) ([]byte, error) {
 func (m *mockSigning) LoadSigningKey(p []byte) error { return m.loadErr }
 
 type mockSystemd struct {
-	startErr, stopErr, enableErr error
-	activeOK                     bool
-	activeErr                    error
+	installErr, startErr, stopErr, enableErr error
+	activeOK                                 bool
+	activeErr                                error
 }
 
+func (m *mockSystemd) InstallUnit(s SSHClient, u []byte) error      { return m.installErr }
 func (m *mockSystemd) StartUnit(s SSHClient, u []byte) error        { return m.startErr }
 func (m *mockSystemd) StopUnit(s SSHClient, u []byte) error         { return m.stopErr }
 func (m *mockSystemd) EnableUnit(s SSHClient, u []byte) error       { return m.enableErr }

@@ -129,6 +129,8 @@ type SigningKeyManager interface {
 
 // SystemdClient abstracts systemd operations.
 type SystemdClient interface {
+	// InstallUnit installs a systemd unit file on the remote host.
+	InstallUnit(ssh SSHClient, unit []byte) error
 	// StartUnit starts a systemd unit.
 	StartUnit(ssh SSHClient, unit []byte) error
 	// StopUnit stops a systemd unit.
