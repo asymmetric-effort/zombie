@@ -195,15 +195,17 @@ func (x *AvailabilityResponse) GetBinaries() []*BinaryInfo {
 	return nil
 }
 
-// DiffTransferRequest asks for a binary diff between two versions.
+// DiffTransferRequest sends a compressed binary diff to a peer.
 type DiffTransferRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The function identifier (UUID).
 	FunctionId []byte `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
-	// The hash of the binary that the requesting host already has.
+	// The hash of the binary that the receiving host already has.
 	BaseHash []byte `protobuf:"bytes,2,opt,name=base_hash,json=baseHash,proto3" json:"base_hash,omitempty"`
-	// The hash of the binary that the requesting host wants.
-	TargetHash    []byte `protobuf:"bytes,3,opt,name=target_hash,json=targetHash,proto3" json:"target_hash,omitempty"`
+	// The hash of the target binary the receiving host should reconstruct.
+	TargetHash []byte `protobuf:"bytes,3,opt,name=target_hash,json=targetHash,proto3" json:"target_hash,omitempty"`
+	// The compressed diff data. The receiver applies this to base to get target.
+	Data          []byte `protobuf:"bytes,4,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -255,6 +257,14 @@ func (x *DiffTransferRequest) GetBaseHash() []byte {
 func (x *DiffTransferRequest) GetTargetHash() []byte {
 	if x != nil {
 		return x.TargetHash
+	}
+	return nil
+}
+
+// GetData returns the compressed diff data.
+func (x *DiffTransferRequest) GetData() []byte {
+	if x != nil {
+		return x.Data
 	}
 	return nil
 }

@@ -11,9 +11,9 @@ import (
 
 // SSHAdapter wraps a real ssh.Client and implements cli.SSHClient.
 // Connect reads the user's default SSH private key from ~/.ssh/id_ed25519
-// (falling back to id_rsa). The fingerprint parameter from the interface
-// is currently unused; host key verification uses InsecureIgnoreHostKey
-// (matching the underlying client's behavior).
+// (falling back to id_rsa). When a fingerprint is provided, host key
+// verification uses ConnectWithFingerprint. Otherwise, the connection
+// is rejected unless a HostKeyCallback is set.
 type SSHAdapter struct {
 	inner *realssh.Client
 }
@@ -24,11 +24,15 @@ func NewSSHAdapter() *SSHAdapter {
 }
 
 // Connect establishes an SSH connection. It reads the user's default
-// private key from disk and delegates to the real ssh.Client.
+// private key from disk and delegates to the real ssh.Client. When a
+// fingerprint is provided, host key verification is performed against it.
 func (a *SSHAdapter) Connect(host []byte, user []byte, fingerprint []byte) error {
 	key, err := loadSSHKey()
 	if err != nil {
 		return fmt.Errorf("ssh: load key: %w", err)
+	}
+	if len(fingerprint) > 0 {
+		return a.inner.ConnectWithFingerprint(host, user, key, fingerprint)
 	}
 	return a.inner.Connect(host, user, key)
 }

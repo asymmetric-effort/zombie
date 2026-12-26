@@ -34,16 +34,19 @@ message AvailabilityResponse {
   repeated BinaryInfo binaries = 1;
 }
 
-// DiffTransferRequest asks for a binary diff between two versions.
+// DiffTransferRequest sends a compressed binary diff to a peer.
 message DiffTransferRequest {
   // The function identifier (UUID).
   bytes function_id = 1;
 
-  // The hash of the binary that the requesting host already has.
+  // The hash of the binary that the receiving host already has.
   bytes base_hash = 2;
 
-  // The hash of the binary that the requesting host wants.
+  // The hash of the target binary the receiving host should reconstruct.
   bytes target_hash = 3;
+
+  // The compressed diff data. The receiver applies this to base to get target.
+  bytes data = 4;
 }
 
 // DiffTransferResponse carries a compressed binary diff.

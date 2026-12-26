@@ -159,11 +159,16 @@ func main() {
 		os.Exit(1)
 	}
 
+	svc := &cfgService{
+		store:         store,
+		fm:            fmTable,
+		partRecovery:  partRecovery,
+		secretStorage: secretStorage,
+		nsMgr:         nsMgr,
+	}
+
 	grpcServer := grpc.NewServer()
-	cfgpb.RegisterCfgServer(grpcServer, &cfgService{
-		store: store,
-		fm:    fmTable,
-	})
+	cfgpb.RegisterCfgServer(grpcServer, svc)
 
 	go func() {
 		if serveErr := grpcServer.Serve(grpcLis); serveErr != nil {
@@ -186,10 +191,7 @@ func main() {
 	}
 
 	localServer := grpc.NewServer()
-	cfgpb.RegisterCfgServer(localServer, &cfgService{
-		store: store,
-		fm:    fmTable,
-	})
+	cfgpb.RegisterCfgServer(localServer, svc)
 
 	go func() {
 		if serveErr := localServer.Serve(unixLis); serveErr != nil {
@@ -212,10 +214,6 @@ func main() {
 		}
 	}()
 
-	// Suppress unused variable warnings.
-	_ = partRecovery
-	_ = secretStorage
-
 	sdklog.Informational([]byte("zombie-cfg: started"), nil)
 
 	// Wait for shutdown signal.
@@ -235,8 +233,11 @@ func main() {
 // cfgService implements the gRPC CfgServer interface.
 type cfgService struct {
 	cfgpb.UnimplementedCfgServer
-	store *merkle.Store
-	fm    *fastmap.Table
+	store         *merkle.Store
+	fm            *fastmap.Table
+	partRecovery  *partition.Recovery
+	secretStorage *secret.Storage
+	nsMgr         *namespace.Manager
 }
 
 func (s *cfgService) CompareTrees(_ context.Context, req *cfgpb.CompareRequest) (*cfgpb.CompareResponse, error) {

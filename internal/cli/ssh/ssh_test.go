@@ -232,10 +232,14 @@ func TestRemoteName(t *testing.T) {
 	}
 }
 
+// acceptAllKeys is a HostKeyCallback that accepts any host key (tests only).
+func acceptAllKeys(_ string, _ net.Addr, _ ssh.PublicKey) error { return nil }
+
 func TestConnectAndRunCommand(t *testing.T) {
 	addr, cleanup := startTestSSHServer(t)
 	defer cleanup()
 	c := New(nil)
+	c.SetHostKeyCallback(acceptAllKeys)
 	if err := c.Connect([]byte(addr), []byte("user"), testKey); err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +257,7 @@ func TestConnectAndClose(t *testing.T) {
 	addr, cleanup := startTestSSHServer(t)
 	defer cleanup()
 	c := New(nil)
+	c.SetHostKeyCallback(acceptAllKeys)
 	if err := c.Connect([]byte(addr), []byte("user"), testKey); err != nil {
 		t.Fatal(err)
 	}
@@ -268,16 +273,10 @@ func TestFingerprintSuccess(t *testing.T) {
 	addr, cleanup := startTestSSHServer(t)
 	defer cleanup()
 	var fp string
-	c := New(func(network, addr string, cfg *ssh.ClientConfig) (*ssh.Client, error) {
-		orig := cfg.HostKeyCallback
-		cfg.HostKeyCallback = func(h string, r net.Addr, k ssh.PublicKey) error {
-			fp = ssh.FingerprintSHA256(k)
-			if orig != nil {
-				return orig(h, r, k)
-			}
-			return nil
-		}
-		return ssh.Dial(network, addr, cfg)
+	c := New(nil)
+	c.SetHostKeyCallback(func(_ string, _ net.Addr, k ssh.PublicKey) error {
+		fp = ssh.FingerprintSHA256(k)
+		return nil
 	})
 	if err := c.Connect([]byte(addr), []byte("user"), testKey); err != nil {
 		t.Fatal(err)
@@ -303,6 +302,7 @@ func TestUploadWithServer(t *testing.T) {
 	addr, cleanup := startTestSSHServer(t)
 	defer cleanup()
 	c := New(nil)
+	c.SetHostKeyCallback(acceptAllKeys)
 	if err := c.Connect([]byte(addr), []byte("user"), testKey); err != nil {
 		t.Fatal(err)
 	}
@@ -317,6 +317,7 @@ func TestRunCommandExitError(t *testing.T) {
 	addr, cleanup := startTestSSHServer(t)
 	defer cleanup()
 	c := New(nil)
+	c.SetHostKeyCallback(acceptAllKeys)
 	if err := c.Connect([]byte(addr), []byte("user"), testKey); err != nil {
 		t.Fatal(err)
 	}
@@ -331,6 +332,7 @@ func TestRunCommandSessionError(t *testing.T) {
 	addr, cleanup := startTestSSHServer(t)
 	defer cleanup()
 	c := New(nil)
+	c.SetHostKeyCallback(acceptAllKeys)
 	if err := c.Connect([]byte(addr), []byte("user"), testKey); err != nil {
 		t.Fatal(err)
 	}
@@ -344,6 +346,7 @@ func TestUploadSessionError(t *testing.T) {
 	addr, cleanup := startTestSSHServer(t)
 	defer cleanup()
 	c := New(nil)
+	c.SetHostKeyCallback(acceptAllKeys)
 	if err := c.Connect([]byte(addr), []byte("user"), testKey); err != nil {
 		t.Fatal(err)
 	}
