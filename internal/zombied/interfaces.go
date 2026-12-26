@@ -66,3 +66,22 @@ func (n *noopRuntime) Delete(id []byte, force bool) error              { return 
 func (n *noopRuntime) State(id []byte) ([]byte, error)                 { return []byte("{}"), nil }
 func (n *noopRuntime) SetMemoryLimit(id []byte, bytes uint64) error    { return nil }
 func (n *noopRuntime) SetCPULimit(id []byte, q uint64, p uint64) error { return nil }
+
+// ProcessRuntimeConfig holds configuration for the process-based container
+// runtime.
+type ProcessRuntimeConfig struct {
+	// BundleDir is the directory where OCI bundles are stored.
+	BundleDir []byte
+}
+
+// NewProcessRuntime creates a ContainerRuntimeInterface that executes
+// function binaries as plain OS processes. This is the fallback runtime
+// used when libcoffin is not available (no cgo_coffin build tag). Each
+// container is a child process whose ExtraFiles carry the five socket
+// pair FDs (3-7). Stdout and stderr are redirected to /dev/null.
+func NewProcessRuntime(cfg ProcessRuntimeConfig) ContainerRuntimeInterface {
+	return &processRuntime{
+		config:     cfg,
+		containers: make(map[string]*processContainer),
+	}
+}
