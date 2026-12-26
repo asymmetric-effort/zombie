@@ -10,13 +10,13 @@
  */
 
 #include "coffin/coffin.h"
+#include "coffin/test/TempBundle.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -27,33 +27,6 @@ constexpr std::size_t kStateSize = 256;
 
 /// @brief Size in bytes of the buffer for the list of containers.
 constexpr std::size_t kListSize = 1024;
-
-/**
- * @name TempBundleDir
- * @brief RAII helper that creates and cleans up a temporary OCI bundle directory.
- */
-class TempBundleDir {
-public:
-    explicit TempBundleDir(const std::string& suffix)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_e2e_cif_" + suffix)) {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-        std::ofstream(path_ / "config.json") << "{}";
-        std::filesystem::create_directories(path_ / "rootfs");
-    }
-
-    ~TempBundleDir() { std::filesystem::remove_all(path_); }
-
-    TempBundleDir(const TempBundleDir&) = delete;
-    TempBundleDir& operator=(const TempBundleDir&) = delete;
-    TempBundleDir(TempBundleDir&&) = delete;
-    TempBundleDir& operator=(TempBundleDir&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 
 }  // anonymous namespace
 
@@ -81,6 +54,8 @@ protected:
     void trackContainer(const std::string& container_id) { created_ids_.push_back(container_id); }
 
 private:
+    /// @name created_ids_
+    /// @brief The containers to delete after the test.
     std::vector<std::string> created_ids_;
 };
 
@@ -89,7 +64,7 @@ private:
  * @brief Verify coffin_create succeeds with valid ID and bundle path.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_CreateWithValidInputs) {
-    TempBundleDir const dir("create_valid");
+    coffin::test::TempBundle const dir;
     trackContainer("cif-create-1");
 
     int const code = coffin_create("cif-create-1", dir.path().c_str());
@@ -101,7 +76,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_CreateWithValidInputs) {
  * @brief Verify coffin_state returns "created" for a newly created container.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_StateWithValidInputs) {
-    TempBundleDir const dir("state_valid");
+    coffin::test::TempBundle const dir;
     trackContainer("cif-state-1");
 
     ASSERT_EQ(coffin_create("cif-state-1", dir.path().c_str()), COFFIN_OK);
@@ -117,7 +92,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StateWithValidInputs) {
  * @brief Verify coffin_start succeeds for a created container.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_StartWithValidInputs) {
-    TempBundleDir const dir("start_valid");
+    coffin::test::TempBundle const dir;
     trackContainer("cif-start-1");
 
     ASSERT_EQ(coffin_create("cif-start-1", dir.path().c_str()), COFFIN_OK);
@@ -131,7 +106,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StartWithValidInputs) {
  * @brief Verify coffin_run creates and starts a container in one step.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_RunWithValidInputs) {
-    TempBundleDir const dir("run_valid");
+    coffin::test::TempBundle const dir;
     trackContainer("cif-run-1");
 
     int const code = coffin_run("cif-run-1", dir.path().c_str());
@@ -147,7 +122,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_RunWithValidInputs) {
  * @brief Verify coffin_list returns container IDs.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_ListWithValidInputs) {
-    TempBundleDir const dir("list_valid");
+    coffin::test::TempBundle const dir;
     trackContainer("cif-list-1");
 
     ASSERT_EQ(coffin_create("cif-list-1", dir.path().c_str()), COFFIN_OK);
@@ -165,7 +140,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_ListWithValidInputs) {
  * @brief Verify coffin_kill succeeds on a running container.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_KillWithValidInputs) {
-    TempBundleDir const dir("kill_valid");
+    coffin::test::TempBundle const dir;
     trackContainer("cif-kill-1");
 
     ASSERT_EQ(coffin_create("cif-kill-1", dir.path().c_str()), COFFIN_OK);
@@ -180,7 +155,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_KillWithValidInputs) {
  * @brief Verify coffin_delete removes a stopped container.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteWithValidInputs) {
-    TempBundleDir const dir("delete_valid");
+    coffin::test::TempBundle const dir;
 
     ASSERT_EQ(coffin_create("cif-delete-1", dir.path().c_str()), COFFIN_OK);
 
@@ -197,7 +172,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteWithValidInputs) {
  * @brief Verify coffin_create returns INVALID_ARGUMENT for NULL id.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_CreateNullId) {
-    TempBundleDir const dir("null_id");
+    coffin::test::TempBundle const dir;
     int const code = coffin_create(nullptr, dir.path().c_str());
     EXPECT_EQ(code, COFFIN_ERR_INVALID_ARGUMENT);
 }
@@ -225,7 +200,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StartNullId) {
  * @brief Verify coffin_run returns INVALID_ARGUMENT for NULL inputs.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_RunNullInputs) {
-    TempBundleDir const dir("run_null");
+    coffin::test::TempBundle const dir;
     EXPECT_EQ(coffin_run(nullptr, dir.path().c_str()), COFFIN_ERR_INVALID_ARGUMENT);
     EXPECT_EQ(coffin_run("some-id", nullptr), COFFIN_ERR_INVALID_ARGUMENT);
     EXPECT_EQ(coffin_run(nullptr, nullptr), COFFIN_ERR_INVALID_ARGUMENT);
@@ -312,7 +287,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteNonexistentId) {
  * @brief Verify that creating a container with an already existing ID returns error.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_DuplicateCreate) {
-    TempBundleDir const dir("dup_create");
+    coffin::test::TempBundle const dir;
     trackContainer("cif-dup-1");
 
     ASSERT_EQ(coffin_create("cif-dup-1", dir.path().c_str()), COFFIN_OK);
@@ -335,7 +310,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StartWithoutCreate) {
  * @brief Verify that deleting a running container without force returns error.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteRunningWithoutForce) {
-    TempBundleDir const dir("del_running");
+    coffin::test::TempBundle const dir;
     trackContainer("cif-del-running-1");
 
     ASSERT_EQ(coffin_create("cif-del-running-1", dir.path().c_str()), COFFIN_OK);

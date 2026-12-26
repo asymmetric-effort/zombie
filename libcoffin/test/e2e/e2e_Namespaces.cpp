@@ -23,6 +23,7 @@
 #include "coffin/ns/UserNamespace.h"
 #include "coffin/ns/UtsNamespace.h"
 #include "coffin/test/ChildProcess.h"
+#include "coffin/test/TempBundle.h"
 
 #include <gtest/gtest.h>
 
@@ -30,7 +31,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstring>
-#include <filesystem>
 #include <sched.h>
 #include <unistd.h>
 
@@ -38,34 +38,6 @@ namespace {
 
 /// @brief Size in bytes of the longest host name of Linux, with its end.
 constexpr std::size_t kHostNameSize = 65;
-
-/**
- * @name TempRootfs
- * @brief RAII helper that creates and cleans up a temporary rootfs directory.
- */
-class TempRootfs {
-public:
-    explicit TempRootfs(const std::string& suffix)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_e2e_ns_" + suffix)) {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-        std::filesystem::create_directories(path_ / "proc");
-        std::filesystem::create_directories(path_ / "dev");
-        std::filesystem::create_directories(path_ / "tmp");
-    }
-
-    ~TempRootfs() { std::filesystem::remove_all(path_); }
-
-    TempRootfs(const TempRootfs&) = delete;
-    TempRootfs& operator=(const TempRootfs&) = delete;
-    TempRootfs(TempRootfs&&) = delete;
-    TempRootfs& operator=(TempRootfs&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 
 }  // anonymous namespace
 
@@ -191,10 +163,10 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_NetworkNamespaceSetup) {
  * @brief Test mount namespace creation via MountNamespace.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_MountNamespaceSetup) {
-    TempRootfs const rootfs("mount");
+    coffin::test::TempBundle const rootfs;
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
-        coffin::ns::MountNamespace mount_ns(rootfs.path());
+        coffin::ns::MountNamespace mount_ns(rootfs.rootfs());
         mount_ns.setup();
         return mount_ns.isSetUp() ? 0 : 1;
     });
@@ -209,10 +181,10 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_MountNamespaceSetup) {
  * @brief Test NamespaceManager.setup() which creates all namespaces in order.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_NamespaceManagerFullSetup) {
-    TempRootfs const rootfs("mgr_full");
+    coffin::test::TempBundle const rootfs;
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
-        coffin::ns::NamespaceManager mgr(rootfs.path(), "coffin-e2e");
+        coffin::ns::NamespaceManager mgr(rootfs.rootfs(), "coffin-e2e");
         mgr.setup();
         return mgr.isSetUp() ? 0 : 1;
     });
@@ -227,11 +199,11 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_NamespaceManagerFullSetup) {
  * @brief Test that NamespaceManager RAII cleanup works on destruction.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_RAIICleanup) {
-    TempRootfs const rootfs("raii");
+    coffin::test::TempBundle const rootfs;
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
         {
-            coffin::ns::NamespaceManager mgr(rootfs.path(), "coffin-raii");
+            coffin::ns::NamespaceManager mgr(rootfs.rootfs(), "coffin-raii");
             try {
                 mgr.setup();
             } catch (const coffin::CoffinException&) {

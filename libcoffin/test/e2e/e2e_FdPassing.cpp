@@ -42,8 +42,12 @@ constexpr std::size_t kPatternSize = 1024;
  * @brief The two ends of a pipe.
  */
 struct PipeEnds {
-    int writer;  ///< The descriptor to write to.
-    int reader;  ///< The descriptor to read from.
+    /// @name writer
+    /// @brief The descriptor to write to.
+    int writer;
+    /// @name reader
+    /// @brief The descriptor to read from.
+    int reader;
 };
 
 /**

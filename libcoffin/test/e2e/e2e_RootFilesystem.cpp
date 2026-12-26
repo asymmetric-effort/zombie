@@ -9,11 +9,11 @@
  * are skipped in unprivileged Docker environments.
  */
 
-#include <string>
 #ifdef __linux__
 
 #include "coffin/ns/MountNamespace.h"
 #include "coffin/test/ChildProcess.h"
+#include "coffin/test/TempBundle.h"
 
 #include <gtest/gtest.h>
 
@@ -22,39 +22,6 @@
 #include <fstream>
 #include <sched.h>
 #include <sys/mount.h>
-
-namespace {
-
-/**
- * @name TempRootfs
- * @brief RAII helper that creates and cleans up a temporary rootfs directory.
- */
-class TempRootfs {
-public:
-    explicit TempRootfs(const std::string& suffix)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_e2e_rfs_" + suffix)) {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-        std::filesystem::create_directories(path_ / "proc");
-        std::filesystem::create_directories(path_ / "dev");
-        std::filesystem::create_directories(path_ / "tmp");
-        std::filesystem::create_directories(path_ / "mnt");
-    }
-
-    ~TempRootfs() { std::filesystem::remove_all(path_); }
-
-    TempRootfs(const TempRootfs&) = delete;
-    TempRootfs& operator=(const TempRootfs&) = delete;
-    TempRootfs(TempRootfs&&) = delete;
-    TempRootfs& operator=(TempRootfs&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
-
-}  // anonymous namespace
 
 /**
  * @name E2eRootFilesystemTest
@@ -67,12 +34,12 @@ class E2eRootFilesystemTest : public ::testing::Test {};
  * @brief Verify that a rootfs directory structure is created correctly.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_RootfsDirectoryStructure) {
-    TempRootfs const rootfs("structure");
+    coffin::test::TempBundle const rootfs;
 
-    EXPECT_TRUE(std::filesystem::is_directory(rootfs.path()));
-    EXPECT_TRUE(std::filesystem::is_directory(rootfs.path() / "proc"));
-    EXPECT_TRUE(std::filesystem::is_directory(rootfs.path() / "dev"));
-    EXPECT_TRUE(std::filesystem::is_directory(rootfs.path() / "tmp"));
+    EXPECT_TRUE(std::filesystem::is_directory(rootfs.rootfs()));
+    EXPECT_TRUE(std::filesystem::is_directory(rootfs.rootfs() / "proc"));
+    EXPECT_TRUE(std::filesystem::is_directory(rootfs.rootfs() / "dev"));
+    EXPECT_TRUE(std::filesystem::is_directory(rootfs.rootfs() / "tmp"));
 }
 
 /**
@@ -80,7 +47,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_RootfsDirectoryStructure) {
  * @brief Test pivot_root changes the root filesystem.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
-    TempRootfs const rootfs("pivot");
+    coffin::test::TempBundle const rootfs;
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
         // Need mount namespace for pivot_root.
@@ -92,10 +59,10 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
         }
         // pivot_root requires the new root to be a mount point.
         // Bind-mount it onto itself first.
-        if (::mount(rootfs.path().c_str(), rootfs.path().c_str(), nullptr, MS_BIND | MS_REC, nullptr) != 0) {
+        if (::mount(rootfs.rootfs().c_str(), rootfs.rootfs().c_str(), nullptr, MS_BIND | MS_REC, nullptr) != 0) {
             return errno == EPERM ? coffin::test::kNotPermitted : 3;
         }
-        coffin::ns::MountNamespace::pivotRoot(rootfs.path());
+        coffin::ns::MountNamespace::pivotRoot(rootfs.rootfs());
         return 0;
     });
     if (exit_code == coffin::test::kNotPermitted) {
@@ -109,15 +76,15 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
  * @brief Test mounting /proc inside the new root.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountProc) {
-    TempRootfs const rootfs("proc");
+    coffin::test::TempBundle const rootfs;
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
         if (::unshare(CLONE_NEWNS) != 0) {
             return errno == EPERM ? coffin::test::kNotPermitted : 1;
         }
-        coffin::ns::MountNamespace::mountProc(rootfs.path());
+        coffin::ns::MountNamespace::mountProc(rootfs.rootfs());
         // Verify /proc was mounted.
-        auto proc_path = rootfs.path() / "proc" / "self";
+        auto proc_path = rootfs.rootfs() / "proc" / "self";
         return std::filesystem::exists(proc_path) ? 0 : 3;
     });
     if (exit_code == coffin::test::kNotPermitted) {
@@ -131,13 +98,13 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountProc) {
  * @brief Test creating minimal /dev (null, zero, random, urandom).
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountDev) {
-    TempRootfs const rootfs("dev");
+    coffin::test::TempBundle const rootfs;
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
         if (::unshare(CLONE_NEWNS) != 0) {
             return errno == EPERM ? coffin::test::kNotPermitted : 1;
         }
-        coffin::ns::MountNamespace::mountDev(rootfs.path());
+        coffin::ns::MountNamespace::mountDev(rootfs.rootfs());
         return 0;
     });
     if (exit_code == coffin::test::kNotPermitted) {
@@ -151,13 +118,13 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountDev) {
  * @brief Test mounting tmpfs on /tmp inside the new root.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountTmp) {
-    TempRootfs const rootfs("tmp");
+    coffin::test::TempBundle const rootfs;
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
         if (::unshare(CLONE_NEWNS) != 0) {
             return errno == EPERM ? coffin::test::kNotPermitted : 1;
         }
-        coffin::ns::MountNamespace::mountTmp(rootfs.path());
+        coffin::ns::MountNamespace::mountTmp(rootfs.rootfs());
         return 0;
     });
     if (exit_code == coffin::test::kNotPermitted) {
@@ -171,7 +138,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountTmp) {
  * @brief Test bind mount setup through MountNamespace.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
-    TempRootfs const rootfs("bind");
+    coffin::test::TempBundle const rootfs;
 
     // Create a source directory with a file for bind mounting.
     auto bind_src = std::filesystem::temp_directory_path() / "coffin_e2e_bind_src";
@@ -180,7 +147,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
     std::ofstream(bind_src / "testfile") << "bind-mount-data";
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
-        coffin::ns::MountNamespace mount_ns(rootfs.path());
+        coffin::ns::MountNamespace mount_ns(rootfs.rootfs());
         mount_ns.addBindMount({.source = bind_src, .target = "mnt", .read_only = true});
         mount_ns.setup();
         return mount_ns.isSetUp() ? 0 : 1;
@@ -198,10 +165,10 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
  * @brief Test complete MountNamespace setup (pivot_root + all mounts).
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_FullMountNamespaceSetup) {
-    TempRootfs const rootfs("full");
+    coffin::test::TempBundle const rootfs;
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
-        coffin::ns::MountNamespace mount_ns(rootfs.path());
+        coffin::ns::MountNamespace mount_ns(rootfs.rootfs());
         mount_ns.setup();
         if (!mount_ns.isSetUp()) {
             return 1;

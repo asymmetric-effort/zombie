@@ -16,6 +16,7 @@
 #include "coffin/container/Container.h"
 #include "coffin/oci/Bundle.h"
 #include "coffin/test/ChildProcess.h"
+#include "coffin/test/TempBundle.h"
 
 #include <gtest/gtest.h>
 
@@ -23,7 +24,6 @@
 #include <csignal>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,33 +36,6 @@ namespace {
 
 /// @brief Size in bytes of the buffer for the state of a container.
 constexpr std::size_t kStateSize = 256;
-
-/**
- * @name TempBundleDir
- * @brief RAII helper that creates and cleans up a temporary OCI bundle directory.
- */
-class TempBundleDir {
-public:
-    explicit TempBundleDir(const std::string& suffix)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_e2e_exit_" + suffix)) {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-        std::ofstream(path_ / "config.json") << "{}";
-        std::filesystem::create_directories(path_ / "rootfs");
-    }
-
-    ~TempBundleDir() { std::filesystem::remove_all(path_); }
-
-    TempBundleDir(const TempBundleDir&) = delete;
-    TempBundleDir& operator=(const TempBundleDir&) = delete;
-    TempBundleDir(TempBundleDir&&) = delete;
-    TempBundleDir& operator=(TempBundleDir&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 
 }  // anonymous namespace
 
@@ -90,6 +63,8 @@ protected:
     void trackContainer(const std::string& container_id) { created_ids_.push_back(container_id); }
 
 private:
+    /// @name created_ids_
+    /// @brief The containers to delete after the test.
     std::vector<std::string> created_ids_;
 };
 
@@ -98,7 +73,7 @@ private:
  * @brief Verify the state machine handles a container stopping normally (exit 0).
  */
 TEST_F(E2eExitCodeTest, e2e_ExitCode_ContainerStopsWithExitCodeZero) {
-    TempBundleDir const dir("exit0");
+    coffin::test::TempBundle const dir;
 
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("exit0-test", std::move(bundle));
@@ -118,7 +93,7 @@ TEST_F(E2eExitCodeTest, e2e_ExitCode_ContainerStopsWithExitCodeZero) {
  * @brief Verify that killing with SIGKILL transitions to stopped.
  */
 TEST_F(E2eExitCodeTest, e2e_ExitCode_ContainerStopsWithSignal) {
-    TempBundleDir const dir("sigkill");
+    coffin::test::TempBundle const dir;
 
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("sigkill-test", std::move(bundle));
@@ -133,7 +108,7 @@ TEST_F(E2eExitCodeTest, e2e_ExitCode_ContainerStopsWithSignal) {
  * @brief Verify that the state machine enforces valid transitions.
  */
 TEST_F(E2eExitCodeTest, e2e_ExitCode_StateMachineCreatedToStopped) {
-    TempBundleDir const dir("sm_created");
+    coffin::test::TempBundle const dir;
 
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("sm-test-1", std::move(bundle));
@@ -148,7 +123,7 @@ TEST_F(E2eExitCodeTest, e2e_ExitCode_StateMachineCreatedToStopped) {
  * @brief Verify that starting a running container is rejected.
  */
 TEST_F(E2eExitCodeTest, e2e_ExitCode_StateMachineDoubleStart) {
-    TempBundleDir const dir("sm_double");
+    coffin::test::TempBundle const dir;
 
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("sm-double-1", std::move(bundle));
@@ -162,7 +137,7 @@ TEST_F(E2eExitCodeTest, e2e_ExitCode_StateMachineDoubleStart) {
  * @brief Verify that starting a stopped container is rejected.
  */
 TEST_F(E2eExitCodeTest, e2e_ExitCode_StateMachineStoppedRestart) {
-    TempBundleDir const dir("sm_restart");
+    coffin::test::TempBundle const dir;
 
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("sm-restart-1", std::move(bundle));
@@ -180,7 +155,7 @@ TEST_F(E2eExitCodeTest, e2e_ExitCode_StateMachineStoppedRestart) {
  * @brief Test exit code handling through the full C interface lifecycle.
  */
 TEST_F(E2eExitCodeTest, e2e_ExitCode_CInterfaceExitCodeViaLifecycle) {
-    TempBundleDir const dir("cif_exit");
+    coffin::test::TempBundle const dir;
     trackContainer("exit-cif-1");
 
     ASSERT_EQ(coffin_create("exit-cif-1", dir.path().c_str()), COFFIN_OK);
@@ -201,7 +176,7 @@ TEST_F(E2eExitCodeTest, e2e_ExitCode_CInterfaceExitCodeViaLifecycle) {
  * @brief Verify PID is 0 before container is started.
  */
 TEST_F(E2eExitCodeTest, e2e_ExitCode_PidIsZeroBeforeStart) {
-    TempBundleDir const dir("pid_zero");
+    coffin::test::TempBundle const dir;
 
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container const container("pid-zero-1", std::move(bundle));

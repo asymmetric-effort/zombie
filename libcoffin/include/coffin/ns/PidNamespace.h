@@ -22,23 +22,6 @@ namespace coffin::ns {
 class PidNamespace {
 public:
     /**
-     * @name PidNamespace
-     * @brief Default constructor.
-     */
-    PidNamespace() = default;
-
-    /**
-     * @name ~PidNamespace
-     * @brief Default destructor.
-     */
-    ~PidNamespace() = default;
-
-    PidNamespace(const PidNamespace&) = delete;
-    PidNamespace& operator=(const PidNamespace&) = delete;
-    PidNamespace(PidNamespace&&) = default;
-    PidNamespace& operator=(PidNamespace&&) = default;
-
-    /**
      * @name setup
      * @brief Create the PID namespace via unshare(CLONE_NEWPID).
      *
@@ -57,7 +40,9 @@ public:
     [[nodiscard]] bool isSetUp() const noexcept;
 
 private:
-    bool is_set_up_ = false;  ///< Whether setup() has been called.
+    /// @name is_set_up_
+    /// @brief Whether setup() has been called.
+    bool is_set_up_ = false;
 };
 
 }  // namespace coffin::ns

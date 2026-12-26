@@ -62,7 +62,7 @@ CgroupManager::~CgroupManager() {
 }
 
 /**
- * @name CgroupManager (move constructor)
+ * @name CgroupManager
  * @brief Move constructor.
  * @param other Source CgroupManager.
  */
@@ -76,7 +76,7 @@ CgroupManager::CgroupManager(CgroupManager&& other) noexcept
 }
 
 /**
- * @name operator= (move assignment)
+ * @name operator=
  * @brief Move assignment operator.
  * @param other Source CgroupManager.
  * @return Reference to this.

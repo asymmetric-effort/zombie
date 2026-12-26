@@ -40,17 +40,6 @@ public:
     SeccompFilter();
 
     /**
-     * @name ~SeccompFilter
-     * @brief Default destructor.
-     */
-    ~SeccompFilter() = default;
-
-    SeccompFilter(const SeccompFilter&) = default;
-    SeccompFilter& operator=(const SeccompFilter&) = default;
-    SeccompFilter(SeccompFilter&&) = default;
-    SeccompFilter& operator=(SeccompFilter&&) = default;
-
-    /**
      * @name buildProgram
      * @brief Build the BPF filter program from the allowed syscall list.
      * @return Vector of BPF instructions forming the filter program.
@@ -83,7 +72,9 @@ public:
     [[nodiscard]] std::size_t instructionCount() const;
 
 private:
-    std::vector<std::uint32_t> allowed_syscalls_;  ///< Sorted list of allowed syscall numbers.
+    /// @name allowed_syscalls_
+    /// @brief Sorted list of allowed syscall numbers.
+    std::vector<std::uint32_t> allowed_syscalls_;
 };
 
 }  // namespace coffin::security

@@ -108,8 +108,16 @@ int coffin_set_memory_limit(const char* container_id, uint64_t bytes);
  * @brief The CPU time that a container can use in each period.
  */
 struct coffin_cpu_limit {
-    uint64_t quota_usec;  /**< CPU time in microseconds. */
-    uint64_t period_usec; /**< Length of the period in microseconds. */
+    /**
+     * @name quota_usec
+     * @brief CPU time in microseconds.
+     */
+    uint64_t quota_usec;
+    /**
+     * @name period_usec
+     * @brief Length of the period in microseconds.
+     */
+    uint64_t period_usec;
 };
 
 /**

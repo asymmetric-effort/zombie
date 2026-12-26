@@ -20,9 +20,15 @@ namespace coffin::ns {
  * @brief A range of user or group identifiers of a container on the host.
  */
 struct IdMapping {
-    std::uint32_t container_id = 0;  ///< First identifier in the container.
-    std::uint32_t host_id = 0;       ///< First identifier on the host.
-    std::uint32_t count = 1;         ///< Number of identifiers.
+    /// @name container_id
+    /// @brief First identifier in the container.
+    std::uint32_t container_id = 0;
+    /// @name host_id
+    /// @brief First identifier on the host.
+    std::uint32_t host_id = 0;
+    /// @name count
+    /// @brief Number of identifiers.
+    std::uint32_t count = 1;
 };
 
 /**
@@ -47,17 +53,6 @@ public:
      * @param pid The process ID whose namespace mappings to write. Use 0 for self.
      */
     explicit UserNamespace(pid_t pid);
-
-    /**
-     * @name ~UserNamespace
-     * @brief Default destructor.
-     */
-    ~UserNamespace() = default;
-
-    UserNamespace(const UserNamespace&) = delete;
-    UserNamespace& operator=(const UserNamespace&) = delete;
-    UserNamespace(UserNamespace&&) = default;
-    UserNamespace& operator=(UserNamespace&&) = default;
 
     /**
      * @name setup
@@ -112,9 +107,15 @@ public:
     static void denySetgroups(pid_t pid);
 
 private:
-    pid_t pid_;       ///< Target process ID (0 means self).
-    uid_t host_uid_;  ///< Host user's real UID.
-    gid_t host_gid_;  ///< Host user's real GID.
+    /// @name pid_
+    /// @brief Target process ID (0 means self).
+    pid_t pid_;
+    /// @name host_uid_
+    /// @brief Host user's real UID.
+    uid_t host_uid_;
+    /// @name host_gid_
+    /// @brief Host user's real GID.
+    gid_t host_gid_;
 };
 
 }  // namespace coffin::ns

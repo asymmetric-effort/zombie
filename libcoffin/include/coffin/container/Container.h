@@ -50,6 +50,7 @@ enum class ContainerState : std::uint8_t {
  */
 class Container {
 public:
+    /// @name ProcessId
     /// @brief The identifier of a process.
     using ProcessId = pid_t;
 
@@ -60,17 +61,6 @@ public:
      * @param bundle The OCI bundle for this container.
      */
     Container(std::string container_id, oci::Bundle bundle);
-
-    /**
-     * @name ~Container
-     * @brief Default destructor (Rule of Zero).
-     */
-    ~Container() = default;
-
-    Container(const Container&) = delete;
-    Container& operator=(const Container&) = delete;
-    Container(Container&&) = default;
-    Container& operator=(Container&&) = default;
 
     /**
      * @name id
@@ -123,15 +113,31 @@ public:
     [[nodiscard]] ProcessId pid() const noexcept;
 
 private:
-    std::string id_;                                 ///< Unique container identifier.
-    ContainerState state_{ContainerState::Created};  ///< Current lifecycle state.
-    oci::Bundle bundle_;                             ///< OCI bundle for this container.
-    ProcessId pid_ = 0;                              ///< PID of the container's init process.
+    /// @name id_
+    /// @brief Unique container identifier.
+    std::string id_;
+    /// @name state_
+    /// @brief Current lifecycle state.
+    ContainerState state_{ContainerState::Created};
+    /// @name bundle_
+    /// @brief OCI bundle for this container.
+    oci::Bundle bundle_;
+    /// @name pid_
+    /// @brief PID of the container's init process.
+    ProcessId pid_ = 0;
 #ifdef __linux__
-    std::unique_ptr<ns::NamespaceManager> ns_manager_;       ///< Namespace manager for this container.
-    std::unique_ptr<cgroup::CgroupManager> cgroup_manager_;  ///< Cgroup resource limits.
-    security::Capabilities capabilities_;                    ///< Capability dropping.
-    security::SeccompFilter seccomp_filter_;                 ///< Seccomp BPF filter.
+    /// @name ns_manager_
+    /// @brief Namespace manager for this container.
+    std::unique_ptr<ns::NamespaceManager> ns_manager_;
+    /// @name cgroup_manager_
+    /// @brief Cgroup resource limits.
+    std::unique_ptr<cgroup::CgroupManager> cgroup_manager_;
+    /// @name capabilities_
+    /// @brief Capability dropping.
+    security::Capabilities capabilities_;
+    /// @name seccomp_filter_
+    /// @brief Seccomp BPF filter.
+    security::SeccompFilter seccomp_filter_;
 #endif
 };
 

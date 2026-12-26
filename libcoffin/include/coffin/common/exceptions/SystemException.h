@@ -34,7 +34,9 @@ public:
     [[nodiscard]] int errorNumber() const noexcept;
 
 private:
-    int error_number_;  ///< The value of errno after the system call.
+    /// @name error_number_
+    /// @brief The value of errno after the system call.
+    int error_number_;
 };
 
 }  // namespace coffin

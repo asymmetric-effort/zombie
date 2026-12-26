@@ -15,6 +15,12 @@ namespace coffin::ns {
 
 /**
  * @name FileDescriptor
+ * @brief Construct an empty wrapper.
+ */
+FileDescriptor::FileDescriptor() = default;
+
+/**
+ * @name FileDescriptor
  * @brief Construct from a raw file descriptor.
  * @param descriptor The raw file descriptor to own.
  */

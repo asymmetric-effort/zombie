@@ -25,7 +25,7 @@ public:
      * @name FileDescriptor
      * @brief Construct an empty wrapper.
      */
-    FileDescriptor() = default;
+    FileDescriptor();
 
     /**
      * @name FileDescriptor
@@ -40,7 +40,12 @@ public:
      */
     ~FileDescriptor();
 
+    /// @name FileDescriptor
+    /// @brief Not copyable, because it owns its descriptor.
     FileDescriptor(const FileDescriptor&) = delete;
+
+    /// @name operator=
+    /// @brief Not copyable, because it owns its descriptor.
     FileDescriptor& operator=(const FileDescriptor&) = delete;
 
     /**
@@ -86,7 +91,9 @@ public:
     void close() noexcept;
 
 private:
-    int fd_ = -1;  ///< The owned file descriptor.
+    /// @name fd_
+    /// @brief The owned file descriptor.
+    int fd_ = -1;
 };
 
 }  // namespace coffin::ns

@@ -37,7 +37,12 @@ public:
      */
     ~SocketPair();
 
+    /// @name SocketPair
+    /// @brief Not copyable, because it owns its sockets.
     SocketPair(const SocketPair&) = delete;
+
+    /// @name operator=
+    /// @brief Not copyable, because it owns its sockets.
     SocketPair& operator=(const SocketPair&) = delete;
 
     /**
@@ -82,7 +87,9 @@ public:
     void closeChild();
 
 private:
-    std::array<int, 2> fds_{-1, -1};  ///< Socket pair file descriptors.
+    /// @name fds_
+    /// @brief Socket pair file descriptors.
+    std::array<int, 2> fds_{-1, -1};
 };
 
 /**
@@ -90,8 +97,12 @@ private:
  * @brief What FdPasser::recvFds() receives, and from where.
  */
 struct FdReceiver {
-    int socket_fd = -1;              ///< The Unix socket to read.
-    std::size_t expected_count = 0;  ///< The number of file descriptors to receive.
+    /// @name socket_fd
+    /// @brief The Unix socket to read.
+    int socket_fd = -1;
+    /// @name expected_count
+    /// @brief The number of file descriptors to receive.
+    std::size_t expected_count = 0;
 };
 
 /**
@@ -104,23 +115,6 @@ struct FdReceiver {
  */
 class FdPasser {
 public:
-    /**
-     * @name FdPasser
-     * @brief Default constructor.
-     */
-    FdPasser() = default;
-
-    /**
-     * @name ~FdPasser
-     * @brief Default destructor.
-     */
-    ~FdPasser() = default;
-
-    FdPasser(const FdPasser&) = delete;
-    FdPasser& operator=(const FdPasser&) = delete;
-    FdPasser(FdPasser&&) = default;
-    FdPasser& operator=(FdPasser&&) = default;
-
     /**
      * @name sendFds
      * @brief Send one or more file descriptors over a Unix domain socket.

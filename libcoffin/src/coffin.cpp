@@ -30,7 +30,8 @@ namespace {
 
 /**
  * @name manager
- * @brief Global ContainerManager singleton.
+ * @brief Return the ContainerManager of the process.
+ * @return The one ContainerManager.
  */
 coffin::container::ContainerManager& manager() {
     static coffin::container::ContainerManager instance;
@@ -39,7 +40,8 @@ coffin::container::ContainerManager& manager() {
 
 /**
  * @name observer
- * @brief Global Observer singleton.
+ * @brief Return the Observer of the process.
+ * @return The one Observer.
  */
 coffin::observability::Observer& observer() {
     static coffin::observability::Observer instance;

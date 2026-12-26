@@ -35,9 +35,20 @@ public:
      */
     ~SocketListener();
 
+    /// @name SocketListener
+    /// @brief Not copyable, because it owns its socket.
     SocketListener(const SocketListener&) = delete;
+
+    /// @name operator=
+    /// @brief Not copyable, because it owns its socket.
     SocketListener& operator=(const SocketListener&) = delete;
+
+    /// @name SocketListener
+    /// @brief Not movable, because nothing needs to move it.
     SocketListener(SocketListener&&) = delete;
+
+    /// @name operator=
+    /// @brief Not movable, because nothing needs to move it.
     SocketListener& operator=(SocketListener&&) = delete;
 
     /**
@@ -55,8 +66,12 @@ public:
     [[nodiscard]] std::vector<std::uint8_t> receive() const;
 
 private:
-    std::filesystem::path path_;         ///< The path of the socket file.
-    coffin::ns::FileDescriptor socket_;  ///< The listening socket.
+    /// @name path_
+    /// @brief The path of the socket file.
+    std::filesystem::path path_;
+    /// @name socket_
+    /// @brief The listening socket.
+    coffin::ns::FileDescriptor socket_;
 };
 
 }  // namespace coffin::test

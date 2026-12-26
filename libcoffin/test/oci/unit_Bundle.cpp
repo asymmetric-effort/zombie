@@ -5,60 +5,19 @@
 
 #include "coffin/common/exceptions/CoffinException.h"
 #include "coffin/oci/Bundle.h"
+#include "coffin/test/TempBundle.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <fstream>
-#include <string>
-
-namespace {
-
-/**
- * @name TempBundleDir
- * @brief RAII helper that creates and cleans up a temporary OCI bundle directory.
- */
-class TempBundleDir {
-public:
-    /**
-     * @name TempBundleDir
-     * @brief Create a temporary bundle directory with optional config.json and rootfs.
-     * @param create_config Whether to create config.json.
-     * @param create_rootfs Whether to create rootfs directory.
-     */
-    TempBundleDir(bool create_config, bool create_rootfs)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_test_bundle_" + std::to_string(counter_++))) {
-        std::filesystem::create_directories(path_);
-        if (create_config) {
-            std::ofstream(path_ / "config.json") << "{}";
-        }
-        if (create_rootfs) {
-            std::filesystem::create_directories(path_ / "rootfs");
-        }
-    }
-
-    ~TempBundleDir() { std::filesystem::remove_all(path_); }
-
-    TempBundleDir(const TempBundleDir&) = delete;
-    TempBundleDir& operator=(const TempBundleDir&) = delete;
-    TempBundleDir(TempBundleDir&&) = delete;
-    TempBundleDir& operator=(TempBundleDir&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-    static inline int counter_ = 0;
-};
-
-}  // anonymous namespace
 
 /**
  * @name unit_Bundle_ValidBundle
  * @brief Verify that a valid bundle directory is parsed correctly.
  */
 TEST(BundleTest, unit_Bundle_ValidBundle) {
-    TempBundleDir const dir(true, true);
+    coffin::test::TempBundle const dir;
     coffin::oci::Bundle const bundle(dir.path());
 
     EXPECT_EQ(bundle.path(), std::filesystem::absolute(dir.path()));
@@ -79,7 +38,8 @@ TEST(BundleTest, unit_Bundle_NonexistentDirectory) {
  * @brief Verify that a bundle without config.json throws CoffinException.
  */
 TEST(BundleTest, unit_Bundle_MissingConfig) {
-    TempBundleDir const dir(false, true);
+    coffin::test::TempBundle const dir;
+    std::filesystem::remove(dir.path() / "config.json");
     EXPECT_THROW(const coffin::oci::Bundle bundle(dir.path()), coffin::CoffinException);
 }
 
@@ -88,7 +48,8 @@ TEST(BundleTest, unit_Bundle_MissingConfig) {
  * @brief Verify that a bundle without rootfs throws CoffinException.
  */
 TEST(BundleTest, unit_Bundle_MissingRootfs) {
-    TempBundleDir const dir(true, false);
+    coffin::test::TempBundle const dir;
+    std::filesystem::remove_all(dir.rootfs());
     EXPECT_THROW(const coffin::oci::Bundle bundle(dir.path()), coffin::CoffinException);
 }
 

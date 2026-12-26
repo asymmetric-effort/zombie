@@ -28,23 +28,6 @@ namespace coffin::container {
 class ContainerManager {
 public:
     /**
-     * @name ContainerManager
-     * @brief Default constructor.
-     */
-    ContainerManager() = default;
-
-    /**
-     * @name ~ContainerManager
-     * @brief Default destructor.
-     */
-    ~ContainerManager() = default;
-
-    ContainerManager(const ContainerManager&) = delete;
-    ContainerManager& operator=(const ContainerManager&) = delete;
-    ContainerManager(ContainerManager&&) = delete;
-    ContainerManager& operator=(ContainerManager&&) = delete;
-
-    /**
      * @name create
      * @brief Create a container without starting it.
      * @param container_id Unique container identifier.
@@ -114,8 +97,12 @@ private:
      */
     std::unordered_map<std::string, Container>::iterator findContainer(const std::string& container_id);
 
-    std::mutex mutex_;                                       ///< Protects the container registry.
-    std::unordered_map<std::string, Container> containers_;  ///< Container registry keyed by ID.
+    /// @name mutex_
+    /// @brief Protects the container registry.
+    std::mutex mutex_;
+    /// @name containers_
+    /// @brief Container registry keyed by ID.
+    std::unordered_map<std::string, Container> containers_;
 };
 
 }  // namespace coffin::container

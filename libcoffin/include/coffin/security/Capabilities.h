@@ -26,23 +26,6 @@ namespace coffin::security {
 class Capabilities {
 public:
     /**
-     * @name Capabilities
-     * @brief Default constructor.
-     */
-    Capabilities() = default;
-
-    /**
-     * @name ~Capabilities
-     * @brief Default destructor.
-     */
-    ~Capabilities() = default;
-
-    Capabilities(const Capabilities&) = default;
-    Capabilities& operator=(const Capabilities&) = default;
-    Capabilities(Capabilities&&) = default;
-    Capabilities& operator=(Capabilities&&) = default;
-
-    /**
      * @name dropAll
      * @brief Drop all capabilities from the bounding set.
      *

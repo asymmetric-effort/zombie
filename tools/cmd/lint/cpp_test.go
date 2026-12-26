@@ -20,7 +20,7 @@ func TestCppMissingTools(t *testing.T) {
 	original, originalPath := targetOS, lookPath
 	t.Cleanup(func() { targetOS, lookPath = original, originalPath })
 	targetOS = "linux"
-	for _, tool := range []string{"clang-format", "clang-tidy", "cppcheck", "cmake", "ninja"} {
+	for _, tool := range []string{"clang-format", clangTidy, clangQuery, "cppcheck", "cmake", "ninja"} {
 		t.Run(tool, func(t *testing.T) {
 			lookPath = func(name string) (string, error) {
 				if name == tool {
@@ -55,4 +55,42 @@ func TestDiagnostics(t *testing.T) {
 	// A tool that fails without a diagnostic did not check the file.
 	compareFailures(t, "a.cpp", diagnostics(root, "a.cpp", "tool", nil, []byte("no such option\n"), errors.New("exit status 1")),
 		[]string{"1: tool failed: no such option: exit status 1"})
+}
+
+// TestRequireVersion verifies that a tool must have the pinned version.
+func TestRequireVersion(t *testing.T) {
+	root := t.TempDir()
+	compareFailures(t, "", requireVersion(root, "a.cpp", "git", "git version "), nil)
+	compareFailures(t, "a.cpp", requireVersion(root, "a.cpp", "git", "version zero"), []string{"1: git has the wrong version: "})
+	compareFailures(t, "a.cpp", requireVersion(root, "a.cpp", "no-such-tool", ""), []string{"1: no-such-tool: "})
+}
+
+// TestFileComment verifies the check of the comment at the start of a file.
+func TestFileComment(t *testing.T) {
+	tests := []struct {
+		name, content string
+		want          []string
+	}{
+		{"valid", "/**\n * @file a.h\n * @copyright A\n */\n", nil},
+		{"empty", "", []string{"1: the file does not start with a Doxygen comment"}},
+		{"another comment", "/*\n * @file a.h\n * @copyright A\n */\n", []string{"1: the file does not start with a Doxygen comment"}},
+		{"no end", "/**\n * @file a.h\n * @copyright A\n", []string{"1: the file does not start with a Doxygen comment"}},
+		{"another name", "/**\n * @file b.h\n * @copyright A\n */\n", []string{"1: the file comment has no @file a.h"}},
+		{"no tags", "/**\n * A.\n */\n", []string{"1: the file comment has no @file a.h", "1: the file comment has no @copyright"}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeSample(t, root, "a.h", test.content)
+			compareFailures(t, "a.h", checkFileComment(root, "a.h"), test.want)
+		})
+	}
+	compareFailures(t, "a.h", checkFileComment(t.TempDir(), "a.h"), []string{"1: "})
+}
+
+// TestCommentsOfMissingFile verifies that a file that lint cannot read is a
+// failure.
+func TestCommentsOfMissingFile(t *testing.T) {
+	declarations := map[place]*declaration{{file: "a.h", line: 1, column: 1}: {kind: "type"}}
+	compareFailures(t, "a.h", checkComments(t.TempDir(), declarations), []string{"1: "})
 }

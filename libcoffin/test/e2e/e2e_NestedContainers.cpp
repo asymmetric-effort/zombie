@@ -16,6 +16,7 @@
 #include "coffin/coffin.h"
 #include "coffin/container/ContainerManager.h"
 #include "coffin/test/ChildProcess.h"
+#include "coffin/test/TempBundle.h"
 
 #include <gtest/gtest.h>
 
@@ -24,7 +25,6 @@
 #include <csignal>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <sched.h>
 
 namespace {
@@ -34,33 +34,6 @@ constexpr int kContainerCount = 5;
 
 /// @brief Size in bytes of the buffer for the state of a container.
 constexpr std::size_t kStateSize = 256;
-
-/**
- * @name TempBundleDir
- * @brief RAII helper that creates and cleans up a temporary OCI bundle directory.
- */
-class TempBundleDir {
-public:
-    explicit TempBundleDir(const std::string& suffix)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_e2e_nested_" + suffix)) {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-        std::ofstream(path_ / "config.json") << "{}";
-        std::filesystem::create_directories(path_ / "rootfs");
-    }
-
-    ~TempBundleDir() { std::filesystem::remove_all(path_); }
-
-    TempBundleDir(const TempBundleDir&) = delete;
-    TempBundleDir& operator=(const TempBundleDir&) = delete;
-    TempBundleDir(TempBundleDir&&) = delete;
-    TempBundleDir& operator=(TempBundleDir&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 
 }  // anonymous namespace
 
@@ -75,7 +48,7 @@ class E2eNestedContainersTest : public ::testing::Test {};
  * @brief Create an outer container via the C interface and verify its lifecycle.
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_OuterContainerLifecycle) {
-    TempBundleDir const dir("outer_lc");
+    coffin::test::TempBundle const dir;
 
     int const code = coffin_create("nested-outer-1", dir.path().c_str());
     ASSERT_EQ(code, COFFIN_OK);
@@ -96,7 +69,7 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_OuterContainerLifecycle) {
  * @brief Create an inner container inside a child process simulating a nested scenario.
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerContainerInChildProcess) {
-    TempBundleDir const dir("inner_child");
+    coffin::test::TempBundle const dir;
     auto bundle_path = dir.path().string();
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
@@ -142,8 +115,8 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerContainerInChildProces
  * @brief Create outer container, then inner container in child, delete both.
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerOuterSequence) {
-    TempBundleDir const outer_dir("seq_outer");
-    TempBundleDir const inner_dir("seq_inner");
+    coffin::test::TempBundle const outer_dir;
+    coffin::test::TempBundle const inner_dir;
     auto inner_path = inner_dir.path().string();
 
     // Create outer container.
@@ -185,7 +158,7 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerOuterSequence) {
  * @brief Verify no containers remain after creating and deleting nested containers.
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NoResourceLeaks) {
-    TempBundleDir const dir("leak_check");
+    coffin::test::TempBundle const dir;
     auto bundle_path = dir.path().string();
 
     const int exit_code = coffin::test::runInChild([&]() -> int {
@@ -222,7 +195,7 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NoResourceLeaks) {
  * @brief Attempt full namespace-based nesting (skip if blocked by Docker).
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NamespaceNestedAttempt) {
-    TempBundleDir const dir("ns_nested");
+    coffin::test::TempBundle const dir;
     auto bundle_path = dir.path().string();
 
     const int exit_code = coffin::test::runInChild([&]() -> int {

@@ -3,6 +3,7 @@ package lint
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -14,10 +15,20 @@ import (
 // libcoffinDir is the directory of the C++ code.
 const libcoffinDir = "libcoffin"
 
+// Pinned versions of the C++ tools. Another version has other checks, so the
+// result of lint would depend on the computer.
+const (
+	clangTidy          = "clang-tidy-21"
+	clangQuery         = "clang-query-21"
+	clangFormatVersion = "version 21."
+	cppcheckVersion    = "Cppcheck 2.19"
+)
+
 // targetOS is the operating system of this build. Tests replace it.
 var targetOS = runtime.GOOS
 
-// checkCpp checks the C++ files with clang-format, clang-tidy and cppcheck.
+// checkCpp checks the C++ files with clang-format, clang-tidy and cppcheck, and
+// checks their comments and the place of their definitions.
 // The configuration files in the root directory select the checks.
 func checkCpp(root string, files []string) []Failure {
 	var sources []string
@@ -34,8 +45,14 @@ func checkCpp(root string, files []string) []Failure {
 	if targetOS != "linux" {
 		return []Failure{fileFailure(sources[0], "cannot check C++ on "+targetOS+": run lint on Linux")}
 	}
-	if failures := requireTools(sources[0], "clang-format", "clang-tidy", "cppcheck", "cmake", "ninja"); failures != nil {
+	if failures := requireTools(sources[0], "clang-format", clangTidy, clangQuery, "cppcheck", "cmake", "ninja"); failures != nil {
 		return failures
+	}
+	// clang-tidy and clang-query have their version in their name.
+	versions := append(requireVersion(root, sources[0], "clang-format", clangFormatVersion),
+		requireVersion(root, sources[0], "cppcheck", cppcheckVersion)...)
+	if versions != nil {
+		return versions
 	}
 
 	failures := eachParallel(sources, func(f string) []Failure { return checkClangFormat(root, f) })
@@ -51,7 +68,22 @@ func checkCpp(root string, files []string) []Failure {
 	}
 	failures = append(failures, eachParallel(units, func(f string) []Failure { return runClangTidy(root, build, f) })...)
 	failures = append(failures, runCppcheck(root, units)...)
+	failures = append(failures, checkDeclarations(root, build, sources, units)...)
 	return uniqueFailures(failures)
+}
+
+// requireVersion returns a failure if a tool has another version than the
+// pinned one. rel is a file that needs the tool.
+func requireVersion(root, rel, tool, version string) []Failure {
+	stdout, stderr, err := defaultCmdRunner(root, tool, "--version")
+	if err != nil {
+		return toolFailures(rel, tool, string(stderr), err)
+	}
+	if !strings.Contains(string(stdout), version) {
+		return []Failure{fileFailure(rel, fmt.Sprintf("%s has the wrong version: %q, want %q",
+			tool, strings.TrimSpace(string(stdout)), version))}
+	}
+	return nil
 }
 
 // eachParallel calls check for each file, with one call for each processor at
@@ -122,7 +154,7 @@ func relativeTo(root, path string) string {
 // runClangTidy checks one file, and the headers of the project that it
 // includes. It uses the .clang-tidy file of the repository.
 func runClangTidy(root, build, rel string) []Failure {
-	stdout, stderr, err := defaultCmdRunner(root, "clang-tidy", "-p", build, "--quiet", rel)
+	stdout, stderr, err := defaultCmdRunner(root, clangTidy, "-p", build, "--quiet", rel)
 	return diagnostics(root, rel, "clang-tidy", stdout, stderr, err)
 }
 

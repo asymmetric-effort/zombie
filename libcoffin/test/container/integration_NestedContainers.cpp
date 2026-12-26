@@ -19,44 +19,18 @@
 #include "coffin/common/exceptions/CoffinException.h"
 #include "coffin/container/ContainerManager.h"
 #include "coffin/test/ChildProcess.h"
+#include "coffin/test/TempBundle.h"
 
 #include <gtest/gtest.h>
 
 #include <csignal>
 #include <filesystem>
-#include <fstream>
 #include <sched.h>
 
 namespace {
 
 /// @brief Result if containers remain after the test removed all of them.
 constexpr int kNotEmpty = 5;
-
-/**
- * @name TempBundleDir
- * @brief RAII helper that creates and cleans up a temporary OCI bundle directory.
- */
-class TempBundleDir {
-public:
-    explicit TempBundleDir(const std::string& suffix)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_nested_" + suffix)) {
-        std::filesystem::create_directories(path_);
-        std::ofstream(path_ / "config.json") << "{}";
-        std::filesystem::create_directories(path_ / "rootfs");
-    }
-
-    ~TempBundleDir() { std::filesystem::remove_all(path_); }
-
-    TempBundleDir(const TempBundleDir&) = delete;
-    TempBundleDir& operator=(const TempBundleDir&) = delete;
-    TempBundleDir(TempBundleDir&&) = delete;
-    TempBundleDir& operator=(TempBundleDir&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 
 /**
  * @name runNested
@@ -96,7 +70,7 @@ bool throws(const std::function<void()>& operation) {
  *        list, kill, and delete operations.
  */
 TEST(NestedContainersTest, integration_NestedContainers_LifecycleInChild) {
-    TempBundleDir const dir("lifecycle");
+    coffin::test::TempBundle const dir;
 
     auto bundle_path = dir.path().string();
 
@@ -152,7 +126,7 @@ TEST(NestedContainersTest, integration_NestedContainers_LifecycleInChild) {
  * @brief Verify that multiple containers can be managed inside a child process.
  */
 TEST(NestedContainersTest, integration_NestedContainers_MultipleContainersInChild) {
-    TempBundleDir const dir("multi");
+    coffin::test::TempBundle const dir;
 
     auto bundle_path = dir.path().string();
 
@@ -201,7 +175,7 @@ TEST(NestedContainersTest, integration_NestedContainers_MultipleContainersInChil
  * @brief Verify that error conditions are properly raised inside a child process.
  */
 TEST(NestedContainersTest, integration_NestedContainers_ErrorHandlingInChild) {
-    TempBundleDir const dir("errors");
+    coffin::test::TempBundle const dir;
 
     auto bundle_path = dir.path().string();
 

@@ -26,6 +26,7 @@ namespace coffin::observability {
 
 namespace {
 
+/// @name Bytes
 /// @brief Bytes of a serialized message.
 using Bytes = std::vector<std::uint8_t>;
 
@@ -67,7 +68,9 @@ enum class WireType : std::uint8_t {
  * @brief A field of a protobuf message.
  */
 struct Field {
-    std::uint32_t number;  ///< Protobuf field number.
+    /// @name number
+    /// @brief Protobuf field number.
+    std::uint32_t number;
 };
 
 /**

@@ -51,17 +51,6 @@ public:
     explicit NamespaceManager(std::filesystem::path rootfs);
 
     /**
-     * @name ~NamespaceManager
-     * @brief Destructor. RAII cleanup of all namespaces.
-     */
-    ~NamespaceManager() = default;
-
-    NamespaceManager(const NamespaceManager&) = delete;
-    NamespaceManager& operator=(const NamespaceManager&) = delete;
-    NamespaceManager(NamespaceManager&&) = default;
-    NamespaceManager& operator=(NamespaceManager&&) = default;
-
-    /**
      * @name setup
      * @brief Set up all namespaces in the correct order.
      *
@@ -116,14 +105,30 @@ public:
     [[nodiscard]] const UtsNamespace& utsNamespace() const noexcept;
 
 private:
-    UserNamespace user_ns_;        ///< User namespace.
-    MountNamespace mount_ns_;      ///< Mount namespace.
-    PidNamespace pid_ns_;          ///< PID namespace.
-    IpcNamespace ipc_ns_;          ///< IPC namespace.
-    UtsNamespace uts_ns_;          ///< UTS namespace.
-    CgroupNamespace cgroup_ns_;    ///< Cgroup namespace.
-    NetworkNamespace network_ns_;  ///< Network namespace.
-    bool is_set_up_ = false;       ///< Whether setup() has been called.
+    /// @name user_ns_
+    /// @brief User namespace.
+    UserNamespace user_ns_;
+    /// @name mount_ns_
+    /// @brief Mount namespace.
+    MountNamespace mount_ns_;
+    /// @name pid_ns_
+    /// @brief PID namespace.
+    PidNamespace pid_ns_;
+    /// @name ipc_ns_
+    /// @brief IPC namespace.
+    IpcNamespace ipc_ns_;
+    /// @name uts_ns_
+    /// @brief UTS namespace.
+    UtsNamespace uts_ns_;
+    /// @name cgroup_ns_
+    /// @brief Cgroup namespace.
+    CgroupNamespace cgroup_ns_;
+    /// @name network_ns_
+    /// @brief Network namespace.
+    NetworkNamespace network_ns_;
+    /// @name is_set_up_
+    /// @brief Whether setup() has been called.
+    bool is_set_up_ = false;
 };
 
 }  // namespace coffin::ns

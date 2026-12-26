@@ -20,6 +20,12 @@ namespace coffin::ns {
 
 /**
  * @name UtsNamespace
+ * @brief Construct without a change of the hostname.
+ */
+UtsNamespace::UtsNamespace() = default;
+
+/**
+ * @name UtsNamespace
  * @brief Construct with an optional hostname to set after namespace creation.
  * @param hostname The hostname to assign inside the container.
  */

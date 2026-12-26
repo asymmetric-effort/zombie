@@ -12,6 +12,7 @@
  */
 
 #include "coffin/coffin.h"
+#include "coffin/test/TempBundle.h"
 
 #include <gtest/gtest.h>
 
@@ -19,7 +20,6 @@
 #include <csignal>
 #include <cstddef>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -30,33 +30,6 @@ constexpr std::size_t kStateSize = 256;
 
 /// @brief Size in bytes of the buffer for the list of containers.
 constexpr std::size_t kListSize = 4096;
-
-/**
- * @name TempBundleDir
- * @brief RAII helper that creates and cleans up a temporary OCI bundle directory.
- */
-class TempBundleDir {
-public:
-    explicit TempBundleDir(const std::string& suffix)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_e2e_lc_" + suffix)) {
-        std::filesystem::remove_all(path_);
-        std::filesystem::create_directories(path_);
-        std::ofstream(path_ / "config.json") << R"({"ociVersion":"1.0.0"})";
-        std::filesystem::create_directories(path_ / "rootfs");
-    }
-
-    ~TempBundleDir() { std::filesystem::remove_all(path_); }
-
-    TempBundleDir(const TempBundleDir&) = delete;
-    TempBundleDir& operator=(const TempBundleDir&) = delete;
-    TempBundleDir(TempBundleDir&&) = delete;
-    TempBundleDir& operator=(TempBundleDir&&) = delete;
-
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-};
 
 }  // anonymous namespace
 
@@ -98,6 +71,8 @@ protected:
     }
 
 private:
+    /// @name created_ids_
+    /// @brief The containers to delete after the test.
     std::vector<std::string> created_ids_;
 };
 
@@ -106,7 +81,7 @@ private:
  * @brief Create a container and verify it reports "created" state.
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_CreateAndVerifyState) {
-    TempBundleDir const dir("create_state");
+    coffin::test::TempBundle const dir;
     trackContainer("lc-create-1");
 
     int const code = coffin_create("lc-create-1", dir.path().c_str());
@@ -120,7 +95,7 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_CreateAndVerifyState) {
  * @brief Start a created container and verify it transitions to "running".
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_StartAndVerifyRunning) {
-    TempBundleDir const dir("start_running");
+    coffin::test::TempBundle const dir;
     trackContainer("lc-start-1");
 
     ASSERT_EQ(coffin_create("lc-start-1", dir.path().c_str()), COFFIN_OK);
@@ -137,7 +112,7 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_StartAndVerifyRunning) 
  * @brief Kill a running container and verify it transitions to "stopped".
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_KillAndVerifyStopped) {
-    TempBundleDir const dir("kill_stopped");
+    coffin::test::TempBundle const dir;
     trackContainer("lc-kill-1");
 
     ASSERT_EQ(coffin_create("lc-kill-1", dir.path().c_str()), COFFIN_OK);
@@ -155,7 +130,7 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_KillAndVerifyStopped) {
  * @brief Delete a container and verify state returns NOT_FOUND.
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_DeleteAndVerifyNotFound) {
-    TempBundleDir const dir("delete_notfound");
+    coffin::test::TempBundle const dir;
 
     ASSERT_EQ(coffin_create("lc-del-1", dir.path().c_str()), COFFIN_OK);
 
@@ -172,7 +147,7 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_DeleteAndVerifyNotFound
  * @brief Test the complete lifecycle: create -> state -> start -> state -> kill -> state -> delete -> state.
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_FullLifecycle) {
-    TempBundleDir const dir("full_lifecycle");
+    coffin::test::TempBundle const dir;
     trackContainer("lc-full-1");
 
     // 1. Create
@@ -206,7 +181,7 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_FullLifecycle) {
  * @brief Test coffin_run which creates and starts in one step.
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_RunCreatesAndStarts) {
-    TempBundleDir const dir("run");
+    coffin::test::TempBundle const dir;
     trackContainer("lc-run-1");
 
     int const code = coffin_run("lc-run-1", dir.path().c_str());
@@ -220,7 +195,7 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_RunCreatesAndStarts) {
  * @brief Verify coffin_list includes a created container.
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_ListContainsContainer) {
-    TempBundleDir const dir("list");
+    coffin::test::TempBundle const dir;
     trackContainer("lc-list-1");
 
     ASSERT_EQ(coffin_create("lc-list-1", dir.path().c_str()), COFFIN_OK);
@@ -237,7 +212,7 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_ListContainsContainer) 
  * @brief Force-delete a running container.
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_ForceDeleteRunning) {
-    TempBundleDir const dir("force_delete");
+    coffin::test::TempBundle const dir;
 
     ASSERT_EQ(coffin_run("lc-force-1", dir.path().c_str()), COFFIN_OK);
     ASSERT_EQ(getState("lc-force-1"), "running");
@@ -254,8 +229,8 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_ForceDeleteRunning) {
  * @brief Create and manage multiple containers simultaneously.
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_MultipleContainers) {
-    TempBundleDir const dir1("multi_1");
-    TempBundleDir const dir2("multi_2");
+    coffin::test::TempBundle const dir1;
+    coffin::test::TempBundle const dir2;
     trackContainer("lc-multi-a");
     trackContainer("lc-multi-b");
 
@@ -281,7 +256,7 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_MultipleContainers) {
  * @brief Kill a running container with SIGKILL.
  */
 TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_KillWithSIGKILL) {
-    TempBundleDir const dir("kill_sigkill");
+    coffin::test::TempBundle const dir;
     trackContainer("lc-sigkill-1");
 
     ASSERT_EQ(coffin_create("lc-sigkill-1", dir.path().c_str()), COFFIN_OK);

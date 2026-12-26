@@ -21,9 +21,15 @@ namespace coffin::cgroup {
  * @brief CPU usage statistics read from cpu.stat.
  */
 struct CpuStats {
-    std::uint64_t usage_usec = 0;   ///< Total CPU usage in microseconds.
-    std::uint64_t user_usec = 0;    ///< User-space CPU usage in microseconds.
-    std::uint64_t system_usec = 0;  ///< Kernel-space CPU usage in microseconds.
+    /// @name usage_usec
+    /// @brief Total CPU usage in microseconds.
+    std::uint64_t usage_usec = 0;
+    /// @name user_usec
+    /// @brief User-space CPU usage in microseconds.
+    std::uint64_t user_usec = 0;
+    /// @name system_usec
+    /// @brief Kernel-space CPU usage in microseconds.
+    std::uint64_t system_usec = 0;
 };
 
 /// @brief Default period of a CPU limit in microseconds, as in the kernel.
@@ -34,8 +40,12 @@ inline constexpr std::uint64_t kDefaultCpuPeriodUsec = 100000;
  * @brief The CPU time that a container can use in each period.
  */
 struct CpuLimit {
-    std::uint64_t quota_usec = 0;                       ///< CPU time in microseconds.
-    std::uint64_t period_usec = kDefaultCpuPeriodUsec;  ///< Length of the period in microseconds.
+    /// @name quota_usec
+    /// @brief CPU time in microseconds.
+    std::uint64_t quota_usec = 0;
+    /// @name period_usec
+    /// @brief Length of the period in microseconds.
+    std::uint64_t period_usec = kDefaultCpuPeriodUsec;
 };
 
 /**
@@ -64,9 +74,27 @@ public:
      */
     ~CgroupManager();
 
+    /// @name CgroupManager
+    /// @brief Not copyable, because it removes its cgroup at the end.
     CgroupManager(const CgroupManager&) = delete;
+
+    /// @name operator=
+    /// @brief Not copyable, because it removes its cgroup at the end.
     CgroupManager& operator=(const CgroupManager&) = delete;
+
+    /**
+     * @name CgroupManager
+     * @brief Take the cgroup of another manager.
+     * @param other The manager that gives its cgroup away.
+     */
     CgroupManager(CgroupManager&& other) noexcept;
+
+    /**
+     * @name operator=
+     * @brief Remove the own cgroup and take the one of another manager.
+     * @param other The manager that gives its cgroup away.
+     * @return This manager.
+     */
     CgroupManager& operator=(CgroupManager&& other) noexcept;
 
     /**
@@ -153,10 +181,18 @@ private:
      */
     [[nodiscard]] std::string readFile(const std::string& filename) const;
 
-    std::string container_id_;           ///< Container identifier.
-    std::filesystem::path cgroup_path_;  ///< Path to the cgroup directory.
-    bool available_ = false;             ///< Whether the cgroup is active.
-    bool created_ = false;               ///< Whether we created the directory (for cleanup).
+    /// @name container_id_
+    /// @brief Container identifier.
+    std::string container_id_;
+    /// @name cgroup_path_
+    /// @brief Path to the cgroup directory.
+    std::filesystem::path cgroup_path_;
+    /// @name available_
+    /// @brief Whether the cgroup is active.
+    bool available_ = false;
+    /// @name created_
+    /// @brief Whether we created the directory (for cleanup).
+    bool created_ = false;
 };
 
 }  // namespace coffin::cgroup
