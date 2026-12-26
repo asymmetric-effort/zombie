@@ -2,6 +2,8 @@ package log
 
 import (
 	logpb "github.com/asymmetric-effort/zombie/proto/log"
+	"github.com/asymmetric-effort/zombie/sdk/internal"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -30,11 +32,16 @@ func Flush() {
 	records = nil
 	mu.Unlock()
 
+	// Try to write directly to the logs socket if available.
+	if writeToLogsSocket(batch) {
+		return
+	}
+
 	// Non-blocking send: drop if the channel is full.
 	select {
 	case flushCh <- batch:
 	default:
-		// Channel full — records are dropped.
+		// Channel full -- records are dropped.
 	}
 }
 
@@ -50,8 +57,35 @@ func FlushAndWait() {
 	records = nil
 	mu.Unlock()
 
+	// Try to write directly to the logs socket if available.
+	if writeToLogsSocket(batch) {
+		return
+	}
+
 	// Blocking send: wait until the consumer reads the batch.
 	flushCh <- batch
+}
+
+// writeToLogsSocket serialises a batch of log records as a LogWrapper protobuf
+// and writes it to the logs socket with length-prefixed framing.
+// Returns true if the socket was available and the write succeeded.
+func writeToLogsSocket(batch []*logpb.LogRecord) bool {
+	conn := internal.ActiveConn
+	if conn == nil || conn.LogsConn == nil {
+		return false
+	}
+
+	wrapper := &logpb.LogWrapper{
+		Records: batch,
+	}
+	data, err := proto.Marshal(wrapper)
+	if err != nil {
+		return false
+	}
+	if err := internal.WriteFrame(conn.LogsConn, data); err != nil {
+		return false
+	}
+	return true
 }
 
 // DrainFlushChannel reads all pending batches from the flush channel.

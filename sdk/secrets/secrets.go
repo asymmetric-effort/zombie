@@ -3,6 +3,8 @@ package secrets
 import (
 	"errors"
 	"sync"
+
+	"github.com/asymmetric-effort/zombie/sdk/internal"
 )
 
 var (
@@ -11,8 +13,9 @@ var (
 
 	secretsMu sync.Mutex
 
-	// secretStore is a placeholder in-memory store for secrets.
-	// Real implementation sends all calls through the cfg socket to zombied.
+	// secretStore is a fallback in-memory store for secrets when sockets
+	// are unavailable. When a cfg socket is available, all calls go through
+	// it to zombied.
 	secretStore map[string]*Value
 
 	// trackedValues holds all Values created by NewValue, so DestroyAll
@@ -32,11 +35,32 @@ func trackValue(v *Value) {
 	trackedMu.Unlock()
 }
 
+// hasCfgSocket returns true if the cfg socket is available.
+func hasCfgSocket() bool {
+	conn := internal.ActiveConn
+	return conn != nil && conn.CfgConn != nil
+}
+
 // Get retrieves a secret by name and returns its plain text as a Value.
 // Returns an error if the secret does not exist.
-// All calls go through the cfg socket to zombied.
-// This is a placeholder that uses an in-memory store.
+// When a cfg socket is available, the request goes through it to zombied.
+// Otherwise falls back to an in-memory store for testing.
 func Get(name []byte) (*Value, error) {
+	if hasCfgSocket() {
+		req := &internal.CfgWireRequest{
+			Op:  int32(internal.CfgOpSecretGet),
+			Key: name,
+		}
+		resp, err := internal.CfgRoundTrip(req)
+		if err != nil {
+			return nil, err
+		}
+		if !resp.Ok {
+			return nil, ErrNotFound
+		}
+		return NewValue(resp.Value), nil
+	}
+
 	secretsMu.Lock()
 	defer secretsMu.Unlock()
 
@@ -51,11 +75,35 @@ func Get(name []byte) (*Value, error) {
 // The encrypt parameter controls whether the secret is stored encrypted
 // (encryption/decryption occur in zombie-cfg, so keys are never exposed
 // to the function). Returns an error if the value has been destroyed.
-// All calls go through the cfg socket to zombied.
-// This is a placeholder that uses an in-memory store.
+// When a cfg socket is available, the request goes through it to zombied.
+// Otherwise falls back to an in-memory store for testing.
 func Set(name []byte, value *Value, encrypt bool) error {
 	if value.IsDestroyed() {
 		return ErrDestroyed
+	}
+
+	if hasCfgSocket() {
+		data, err := value.Bytes()
+		if err != nil {
+			return err
+		}
+		req := &internal.CfgWireRequest{
+			Op:      int32(internal.CfgOpSecretSet),
+			Key:     name,
+			Value:   data,
+			Encrypt: encrypt,
+		}
+		resp, rErr := internal.CfgRoundTrip(req)
+		if rErr != nil {
+			return rErr
+		}
+		if !resp.Ok {
+			if len(resp.Error) > 0 {
+				return errors.New(string(resp.Error))
+			}
+			return internal.ErrCfgSocketIO
+		}
+		return nil
 	}
 
 	secretsMu.Lock()
@@ -66,9 +114,29 @@ func Set(name []byte, value *Value, encrypt bool) error {
 }
 
 // List returns the names of all secrets, without their values.
-// All calls go through the cfg socket to zombied.
-// This is a placeholder that uses an in-memory store.
+// When a cfg socket is available, the request goes through it to zombied.
+// Otherwise falls back to an in-memory store for testing.
 func List() ([][]byte, error) {
+	if hasCfgSocket() {
+		req := &internal.CfgWireRequest{
+			Op: int32(internal.CfgOpSecretList),
+		}
+		resp, err := internal.CfgRoundTrip(req)
+		if err != nil {
+			return nil, err
+		}
+		if !resp.Ok {
+			return nil, internal.ErrCfgSocketIO
+		}
+		names := make([][]byte, 0, len(resp.Keys))
+		for _, k := range resp.Keys {
+			nameCopy := make([]byte, len(k))
+			copy(nameCopy, k)
+			names = append(names, nameCopy)
+		}
+		return names, nil
+	}
+
 	secretsMu.Lock()
 	defer secretsMu.Unlock()
 

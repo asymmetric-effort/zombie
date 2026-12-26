@@ -34,6 +34,7 @@ func Decorate(entryPoint func() error) func() (int, error) {
 
 		// Goroutines move data between the sockets and the channels.
 		conn := internal.Start(ctx, in, out)
+		internal.ActiveConn = conn
 
 		// Run the entry point function. The first result ends the
 		// invocation: its return value, or a panic in any goroutine
