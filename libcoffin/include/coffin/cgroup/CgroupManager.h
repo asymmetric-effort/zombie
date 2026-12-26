@@ -128,6 +128,13 @@ private:
     bool writeFile(const std::string& filename, const std::string& value) const;
 
     /**
+     * @name enableControllers
+     * @brief Enable memory and cpu controllers on a cgroup's subtree_control.
+     * @param path The cgroup directory.
+     */
+    static void enableControllers(const std::filesystem::path& path);
+
+    /**
      * @name readFile
      * @brief Read the contents of a file within the cgroup directory.
      * @param filename Name of the cgroup control file.

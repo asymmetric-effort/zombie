@@ -101,6 +101,11 @@ bool CgroupManager::setup() {
         return false;
     }
 
+    // Enable memory and cpu controllers at the root level so child
+    // cgroups inherit them.  Errors are tolerated (controllers may
+    // already be enabled or the file may be read-only).
+    enableControllers(kCgroupBase);
+
     // Create the coffin parent directory if it does not exist.
     std::error_code ec;
     auto parent = kCgroupBase / kCoffinPrefix;
@@ -111,6 +116,10 @@ bool CgroupManager::setup() {
             }
         }
     }
+
+    // Enable controllers on the coffin parent so the container cgroup
+    // gets memory.max, cpu.max, etc.
+    enableControllers(parent);
 
     // Create the container-specific cgroup directory.
     if (::mkdir(cgroup_path_.c_str(), 0755) != 0) {
@@ -124,6 +133,21 @@ bool CgroupManager::setup() {
 
     available_ = true;
     return true;
+}
+
+/**
+ * @name enableControllers
+ * @brief Enable memory and cpu controllers on a cgroup's subtree_control.
+ * @param path The cgroup directory to enable controllers on.
+ */
+void CgroupManager::enableControllers(const std::filesystem::path& path) {
+    auto ctrl = path / "cgroup.subtree_control";
+    std::ofstream ofs(ctrl, std::ios::out);
+    if (ofs.is_open()) {
+        ofs << "+memory +cpu";
+    }
+    // Errors are silently ignored — controllers may already be enabled
+    // or we may lack permission.
 }
 
 /**
