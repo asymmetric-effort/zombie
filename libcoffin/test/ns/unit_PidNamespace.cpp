@@ -8,6 +8,10 @@
 #include "coffin/ns/PidNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
 #include <gtest/gtest.h>
+#include <sched.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 /**
  * @name unit_PidNamespace_InitialState
@@ -19,22 +23,35 @@ TEST(PidNamespaceTest, unit_PidNamespace_InitialState) {
 }
 
 /**
- * @name unit_PidNamespace_SetupPrivileged
- * @brief Verify that PID namespace setup succeeds or fails gracefully.
+ * @name unit_PidNamespace_Setup
+ * @brief Verify that setup() succeeds if the kernel permits it, and throws if not.
  *
- * In a Docker container without privileges, unshare(CLONE_NEWPID) will
- * fail with EPERM. This test verifies correct behavior in both cases.
+ * It runs in a child process, because it changes the namespaces of its process.
  */
-TEST(PidNamespaceTest, unit_PidNamespace_SetupPrivileged) {
-    coffin::ns::PidNamespace ns;
-
-    try {
-        ns.setup();
-        EXPECT_TRUE(ns.isSetUp());
-    } catch (const coffin::CoffinException&) {
-        // Expected in unprivileged environments.
-        EXPECT_FALSE(ns.isSetUp());
-    }
+TEST(PidNamespaceTest, unit_PidNamespace_Setup) {
+    EXPECT_EXIT(
+        {
+            // The kernel permits only one call in each process, so another
+            // process finds out whether it is permitted.
+            const pid_t probe = ::fork();
+            if (probe == 0) {
+                ::_exit(::unshare(CLONE_NEWPID) == 0 ? 0 : 1);
+            }
+            int status = 0;
+            if (probe < 0 || ::waitpid(probe, &status, 0) != probe) {
+                ::_exit(2);
+            }
+            const bool permitted = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+            coffin::ns::PidNamespace ns;
+            bool succeeded = true;
+            try {
+                ns.setup();
+            } catch (const coffin::CoffinException&) {
+                succeeded = false;
+            }
+            ::_exit(succeeded == permitted && ns.isSetUp() == permitted ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0), "");
 }
 
 #endif // __linux__

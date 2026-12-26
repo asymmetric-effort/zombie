@@ -58,12 +58,11 @@ public:
      * @name setup
      * @brief Set up all namespaces in the correct order.
      *
-     * Order: user -> mount -> PID -> IPC -> UTS -> cgroup -> network.
-     * Each namespace that fails to set up is logged and skipped if the
-     * error is due to insufficient privileges (EPERM). Critical failures
-     * are propagated.
+     * Order: user -> PID -> IPC -> UTS -> cgroup -> network -> mount.
+     * The first step that fails stops the setup, so that a container never
+     * runs without its isolation.
      *
-     * @throws coffin::CoffinException on critical setup failure.
+     * @throws coffin::CoffinException if any namespace cannot be set up.
      */
     void setup();
 

@@ -12,6 +12,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <sched.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -59,6 +60,16 @@ void MountNamespace::addBindMount(const std::filesystem::path& source,
  * @throws coffin::CoffinException on mount or pivot_root failure.
  */
 void MountNamespace::setup() {
+    // Without its own namespace, the process would change the mounts and the
+    // root filesystem of the whole host.
+    if (::unshare(CLONE_NEWNS) != 0) {
+        throw CoffinException("unshare(CLONE_NEWNS) failed: " + std::string(std::strerror(errno)));
+    }
+    // Stop the propagation of mounts to and from the host.
+    if (::mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr) != 0) {
+        throw CoffinException("failed to make the mounts private: " + std::string(std::strerror(errno)));
+    }
+
     // Bind-mount rootfs onto itself so it becomes a mount point for pivot_root.
     if (::mount(rootfs_.c_str(), rootfs_.c_str(), nullptr, MS_BIND | MS_REC, nullptr) != 0) {
         throw CoffinException("failed to bind-mount rootfs: " + std::string(std::strerror(errno)));
@@ -213,14 +224,17 @@ void MountNamespace::pivotRoot(const std::filesystem::path& new_root) {
                             + std::string(std::strerror(errno)));
     }
 
-    // Unmount old root.
+    // Unmount the old root. If this fails, the container could still reach the
+    // files of the host.
     if (::umount2("/.pivot_old", MNT_DETACH) != 0) {
-        // Non-fatal: may fail in some environments.
+        throw CoffinException("failed to unmount the old root: " + std::string(std::strerror(errno)));
     }
 
-    // Try to remove the pivot directory.
-    std::error_code ec;
-    std::filesystem::remove_all("/.pivot_old", ec);
+    // Remove only the empty directory. This must never be a recursive delete,
+    // because the directory was the root of the host.
+    if (::rmdir("/.pivot_old") != 0) {
+        throw CoffinException("failed to remove /.pivot_old: " + std::string(std::strerror(errno)));
+    }
 }
 
 } // namespace coffin::ns

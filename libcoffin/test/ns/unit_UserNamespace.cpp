@@ -76,25 +76,14 @@ TEST(UserNamespaceTest, unit_UserNamespace_DenySetgroupsInvalidPid) {
 
 /**
  * @name unit_UserNamespace_SetupWithoutNewNamespace
- * @brief Verify that setup() on current process (without unshare) either
- *        throws or succeeds depending on the environment.
+ * @brief Verify that setup() reports a mapping that the kernel refuses.
  *
- * Writing uid_map to a process that is not in a new user namespace
- * may fail (mapping already set) or succeed (some Docker environments
- * allow it). Either outcome is acceptable.
+ * The test process is not in a new user namespace, so its mapping is already
+ * set. The kernel permits only one write.
  */
 TEST(UserNamespaceTest, unit_UserNamespace_SetupWithoutNewNamespace) {
     coffin::ns::UserNamespace ns;
-    // setup() will try to write uid_map/gid_map for our process.
-    // In some environments this throws; in others (e.g., certain Docker
-    // configurations) it succeeds. Both outcomes are valid.
-    try {
-        ns.setup();
-        // If it succeeds, that is acceptable.
-    } catch (const coffin::CoffinException&) {
-        // Expected in environments where the mapping is already set.
-    }
-    // The test passes regardless; we just verify no crash or unexpected exception.
+    EXPECT_THROW(ns.setup(), coffin::CoffinException);
 }
 
 #endif // __linux__

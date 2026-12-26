@@ -23,7 +23,7 @@ namespace coffin::ns {
 struct BindMount {
     std::filesystem::path source;   ///< Host path to bind.
     std::filesystem::path target;   ///< Container-relative target path.
-    bool read_only;                 ///< Whether to mount read-only.
+    bool read_only = false;         ///< Whether to mount read-only.
 };
 
 /**

@@ -34,76 +34,25 @@ NamespaceManager::NamespaceManager(std::filesystem::path rootfs, std::string hos
  *
  * Order: user -> PID -> IPC -> UTS -> cgroup -> network -> mount.
  * Mount is last because it needs other namespaces in place before
- * pivot_root. Each namespace that fails due to EPERM is skipped.
+ * pivot_root. The first step that fails stops the setup, so that a container
+ * never runs without its isolation.
  *
- * @throws coffin::CoffinException on critical setup failure.
+ * @throws coffin::CoffinException if any namespace cannot be set up.
  */
 void NamespaceManager::setup() {
-    // 1. User namespace (must be first for rootless).
-    try {
-        if (::unshare(CLONE_NEWUSER) != 0) {
-            if (errno == EPERM) {
-                // Cannot create user namespace; continue without it.
-            } else {
-                throw CoffinException("unshare(CLONE_NEWUSER) failed: "
-                                    + std::string(std::strerror(errno)));
-            }
-        } else {
-            user_ns_.setup();
-        }
-    } catch (const CoffinException&) {
-        // User namespace setup failed; may be running as root or in Docker.
-        // Continue without user namespace.
+    // The user namespace is first: it gives a rootless process the privileges
+    // that the other namespaces need.
+    if (::unshare(CLONE_NEWUSER) != 0) {
+        throw CoffinException("unshare(CLONE_NEWUSER) failed: "
+                            + std::string(std::strerror(errno)));
     }
-
-    // 2. PID namespace.
-    try {
-        pid_ns_.setup();
-    } catch (const CoffinException&) {
-        // PID namespace may require privileges; skip.
-    }
-
-    // 3. IPC namespace.
-    try {
-        ipc_ns_.setup();
-    } catch (const CoffinException&) {
-        // IPC namespace may require privileges; skip.
-    }
-
-    // 4. UTS namespace.
-    try {
-        uts_ns_.setup();
-    } catch (const CoffinException&) {
-        // UTS namespace may require privileges; skip.
-    }
-
-    // 5. Cgroup namespace.
-    try {
-        cgroup_ns_.setup();
-    } catch (const CoffinException&) {
-        // Cgroup namespace may require privileges; skip.
-    }
-
-    // 6. Network namespace.
-    try {
-        network_ns_.setup();
-    } catch (const CoffinException&) {
-        // Network namespace may require privileges; skip.
-    }
-
-    // 7. Mount namespace (last, needs pivot_root).
-    try {
-        if (::unshare(CLONE_NEWNS) != 0) {
-            if (errno != EPERM) {
-                throw CoffinException("unshare(CLONE_NEWNS) failed: "
-                                    + std::string(std::strerror(errno)));
-            }
-        } else {
-            mount_ns_.setup();
-        }
-    } catch (const CoffinException&) {
-        // Mount namespace setup failed; skip.
-    }
+    user_ns_.setup();
+    pid_ns_.setup();
+    ipc_ns_.setup();
+    uts_ns_.setup();
+    cgroup_ns_.setup();
+    network_ns_.setup();
+    mount_ns_.setup();
 
     is_set_up_ = true;
 }

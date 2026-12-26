@@ -272,7 +272,8 @@ bool CgroupManager::writeFile(const std::string& filename, const std::string& va
     if (!file.is_open()) {
         return false;
     }
-    file << value;
+    // The kernel reports a refused limit only when the data is written.
+    file << value << std::flush;
     return file.good();
 }
 

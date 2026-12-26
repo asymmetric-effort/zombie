@@ -8,7 +8,77 @@
 #include "coffin/ns/MountNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
 #include <gtest/gtest.h>
+#include <cerrno>
+#include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <sched.h>
+#include <sys/mount.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace {
+
+/**
+ * @name Outcome
+ * @brief The result of a mount operation in a child process.
+ */
+enum class Outcome : std::uint8_t {
+    Succeeded = 0,  ///< The operation returned.
+    Failed = 1,     ///< The operation threw a CoffinException.
+    Broken = 2,     ///< The child process could not do the test.
+};
+
+/**
+ * @name runIsolated
+ * @brief Run a mount operation in a child process with its own mount namespace.
+ *
+ * Without this, a test that runs as root would change the mounts and the root
+ * filesystem of the whole system. If the child cannot get its own namespace, it
+ * has no privilege to mount, so the operation cannot change the system.
+ *
+ * @param operation The operation to run.
+ * @return The outcome of the operation.
+ */
+Outcome runIsolated(const std::function<void()>& operation) {
+    const pid_t pid = ::fork();
+    if (pid == 0) {
+        if (::unshare(CLONE_NEWNS) == 0) {
+            if (::mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr) != 0) {
+                ::_exit(static_cast<int>(Outcome::Broken));
+            }
+        } else if (errno != EPERM) {
+            ::_exit(static_cast<int>(Outcome::Broken));
+        }
+        try {
+            operation();
+        } catch (const coffin::CoffinException&) {
+            ::_exit(static_cast<int>(Outcome::Failed));
+        }
+        ::_exit(static_cast<int>(Outcome::Succeeded));
+    }
+    int status = 0;
+    if (pid < 0 || ::waitpid(pid, &status, 0) != pid || !WIFEXITED(status)) {
+        return Outcome::Broken;
+    }
+    return static_cast<Outcome>(WEXITSTATUS(status));
+}
+
+/**
+ * @name expectedOutcome
+ * @brief Return the outcome of a correct mount operation in this environment.
+ * @return Succeeded if a child process can have its own mount namespace.
+ */
+Outcome expectedOutcome() {
+    return runIsolated([] {
+        if (::unshare(CLONE_NEWNS) != 0) {
+            throw coffin::CoffinException("no privilege to mount");
+        }
+    });
+}
+
+} // anonymous namespace
 
 /**
  * @name unit_MountNamespace_Construction
@@ -36,97 +106,77 @@ TEST(MountNamespaceTest, unit_MountNamespace_AddBindMount) {
 }
 
 /**
- * @name unit_MountNamespace_SetupWithoutPrivileges
- * @brief Verify that setup() fails gracefully without mount privileges.
- *
- * In an unprivileged Docker container, mount operations will fail with
- * EPERM. This test verifies the error is reported as a CoffinException.
+ * @name unit_MountNamespace_Setup
+ * @brief Verify that setup() succeeds with privileges and throws without them.
  */
-TEST(MountNamespaceTest, unit_MountNamespace_SetupWithoutPrivileges) {
-    auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_rootfs3";
+TEST(MountNamespaceTest, unit_MountNamespace_Setup) {
+    const auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_rootfs3";
     std::filesystem::create_directories(rootfs);
 
-    coffin::ns::MountNamespace ns(rootfs);
-
-    // Setup will likely fail due to insufficient privileges in Docker.
-    // We just verify it throws CoffinException rather than crashing.
-    try {
+    const Outcome outcome = runIsolated([&rootfs] { 
+        coffin::ns::MountNamespace ns(rootfs);
         ns.setup();
-        // If it succeeds (running as root), it should be set up.
-        EXPECT_TRUE(ns.isSetUp());
-    } catch (const coffin::CoffinException&) {
-        // Expected in unprivileged environments.
-        EXPECT_FALSE(ns.isSetUp());
-    }
+        if (!ns.isSetUp()) {
+            ::_exit(static_cast<int>(Outcome::Broken));
+        }
+    });
+    EXPECT_EQ(outcome, expectedOutcome());
 
     std::filesystem::remove_all(rootfs);
 }
 
 /**
- * @name unit_MountNamespace_MountProcWithoutPrivileges
- * @brief Verify that mountProc fails gracefully without privileges.
+ * @name unit_MountNamespace_MountProc
+ * @brief Verify that mountProc() succeeds with privileges and throws without them.
  */
-TEST(MountNamespaceTest, unit_MountNamespace_MountProcWithoutPrivileges) {
-    auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_proc";
+TEST(MountNamespaceTest, unit_MountNamespace_MountProc) {
+    const auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_proc";
     std::filesystem::create_directories(rootfs);
 
-    try {
-        coffin::ns::MountNamespace::mountProc(rootfs);
-        // If it succeeds, clean up.
-    } catch (const coffin::CoffinException&) {
-        // Expected in unprivileged environments.
-    }
+    const Outcome outcome = runIsolated([&rootfs] { coffin::ns::MountNamespace::mountProc(rootfs); });
+    EXPECT_EQ(outcome, expectedOutcome());
 
     std::filesystem::remove_all(rootfs);
 }
 
 /**
- * @name unit_MountNamespace_MountDevWithoutPrivileges
- * @brief Verify that mountDev fails gracefully without privileges.
+ * @name unit_MountNamespace_MountDev
+ * @brief Verify that mountDev() succeeds with privileges and throws without them.
  */
-TEST(MountNamespaceTest, unit_MountNamespace_MountDevWithoutPrivileges) {
-    auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_dev";
+TEST(MountNamespaceTest, unit_MountNamespace_MountDev) {
+    const auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_dev";
     std::filesystem::create_directories(rootfs);
 
-    try {
-        coffin::ns::MountNamespace::mountDev(rootfs);
-    } catch (const coffin::CoffinException&) {
-        // Expected in unprivileged environments.
-    }
+    const Outcome outcome = runIsolated([&rootfs] { coffin::ns::MountNamespace::mountDev(rootfs); });
+    EXPECT_EQ(outcome, expectedOutcome());
 
     std::filesystem::remove_all(rootfs);
 }
 
 /**
- * @name unit_MountNamespace_MountTmpWithoutPrivileges
- * @brief Verify that mountTmp fails gracefully without privileges.
+ * @name unit_MountNamespace_MountTmp
+ * @brief Verify that mountTmp() succeeds with privileges and throws without them.
  */
-TEST(MountNamespaceTest, unit_MountNamespace_MountTmpWithoutPrivileges) {
-    auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_tmp";
+TEST(MountNamespaceTest, unit_MountNamespace_MountTmp) {
+    const auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_tmp";
     std::filesystem::create_directories(rootfs);
 
-    try {
-        coffin::ns::MountNamespace::mountTmp(rootfs);
-    } catch (const coffin::CoffinException&) {
-        // Expected in unprivileged environments.
-    }
+    const Outcome outcome = runIsolated([&rootfs] { coffin::ns::MountNamespace::mountTmp(rootfs); });
+    EXPECT_EQ(outcome, expectedOutcome());
 
     std::filesystem::remove_all(rootfs);
 }
 
 /**
- * @name unit_MountNamespace_PivotRootWithoutPrivileges
- * @brief Verify that pivotRoot fails gracefully without privileges.
+ * @name unit_MountNamespace_PivotRootNeedsMountPoint
+ * @brief Verify that pivotRoot() throws if the new root is not a mount point.
  */
-TEST(MountNamespaceTest, unit_MountNamespace_PivotRootWithoutPrivileges) {
-    auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_pivot";
+TEST(MountNamespaceTest, unit_MountNamespace_PivotRootNeedsMountPoint) {
+    const auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_pivot";
     std::filesystem::create_directories(rootfs);
 
-    try {
-        coffin::ns::MountNamespace::pivotRoot(rootfs);
-    } catch (const coffin::CoffinException&) {
-        // Expected in unprivileged environments.
-    }
+    const Outcome outcome = runIsolated([&rootfs] { coffin::ns::MountNamespace::pivotRoot(rootfs); });
+    EXPECT_EQ(outcome, Outcome::Failed);
 
     std::filesystem::remove_all(rootfs);
 }

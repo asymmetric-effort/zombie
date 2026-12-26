@@ -80,11 +80,12 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_UserNamespaceSetup) {
     ASSERT_GE(pid, 0) << "fork failed: " << std::strerror(errno);
 
     if (pid == 0) {
-        // Child: attempt user namespace.
+        // The object reads the user of the host, so it must exist before the
+        // process enters the new namespace.
+        coffin::ns::UserNamespace user_ns(0);
         if (::unshare(CLONE_NEWUSER) != 0) {
             ::_exit(errno == EPERM ? 77 : 1);
         }
-        coffin::ns::UserNamespace user_ns(0);
         try {
             user_ns.setup();
         } catch (const coffin::CoffinException&) {

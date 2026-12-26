@@ -8,6 +8,8 @@
 #include "coffin/ns/IpcNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
 #include <gtest/gtest.h>
+#include <sched.h>
+#include <unistd.h>
 
 /**
  * @name unit_IpcNamespace_InitialState
@@ -19,18 +21,25 @@ TEST(IpcNamespaceTest, unit_IpcNamespace_InitialState) {
 }
 
 /**
- * @name unit_IpcNamespace_SetupPrivileged
- * @brief Verify that IPC namespace setup succeeds or fails gracefully.
+ * @name unit_IpcNamespace_Setup
+ * @brief Verify that setup() succeeds if the kernel permits it, and throws if not.
+ *
+ * It runs in a child process, because it changes the namespaces of its process.
  */
-TEST(IpcNamespaceTest, unit_IpcNamespace_SetupPrivileged) {
-    coffin::ns::IpcNamespace ns;
-
-    try {
-        ns.setup();
-        EXPECT_TRUE(ns.isSetUp());
-    } catch (const coffin::CoffinException&) {
-        EXPECT_FALSE(ns.isSetUp());
-    }
+TEST(IpcNamespaceTest, unit_IpcNamespace_Setup) {
+    EXPECT_EXIT(
+        {
+            const bool permitted = ::unshare(CLONE_NEWIPC) == 0;
+            coffin::ns::IpcNamespace ns;
+            bool succeeded = true;
+            try {
+                ns.setup();
+            } catch (const coffin::CoffinException&) {
+                succeeded = false;
+            }
+            ::_exit(succeeded == permitted && ns.isSetUp() == permitted ? 0 : 1);
+        },
+        ::testing::ExitedWithCode(0), "");
 }
 
 #endif // __linux__

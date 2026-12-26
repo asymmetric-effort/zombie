@@ -9,6 +9,9 @@
 #include "coffin/common/exceptions/CoffinException.h"
 #include <gtest/gtest.h>
 #include <filesystem>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 /**
  * @name unit_NamespaceManager_Construction
@@ -46,29 +49,30 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_AddBindMount) {
 }
 
 /**
- * @name unit_NamespaceManager_SetupGraceful
- * @brief Verify that setup() completes gracefully even without privileges.
+ * @name unit_NamespaceManager_SetupFailsClosed
+ * @brief Verify that setup() reports a failure and does not hide it.
  *
- * In a Docker container, most namespace operations require privileges
- * and will be skipped. The manager should still mark itself as set up.
+ * The root filesystem does not exist, so the setup fails with and without
+ * privileges. It runs in a child process, because it changes the namespaces of
+ * its process.
  */
-TEST(NamespaceManagerTest, unit_NamespaceManager_SetupGraceful) {
-    auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr_setup";
-    std::filesystem::create_directories(rootfs);
-
-    coffin::ns::NamespaceManager mgr(rootfs, "coffin-test");
-
-    // setup() should complete without throwing, even if individual
-    // namespaces fail due to insufficient privileges.
-    try {
-        mgr.setup();
-        EXPECT_TRUE(mgr.isSetUp());
-    } catch (const coffin::CoffinException&) {
-        // If even the graceful path fails, that is acceptable in
-        // very restricted environments.
+TEST(NamespaceManagerTest, unit_NamespaceManager_SetupFailsClosed) {
+    const pid_t pid = ::fork();
+    ASSERT_GE(pid, 0);
+    if (pid == 0) {
+        coffin::ns::NamespaceManager mgr("/nonexistent/coffin-rootfs", "coffin-test");
+        try {
+            mgr.setup();
+        } catch (const coffin::CoffinException&) {
+            ::_exit(mgr.isSetUp() ? 2 : 0);
+        }
+        ::_exit(1);
     }
 
-    std::filesystem::remove_all(rootfs);
+    int status = 0;
+    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0) << "1: setup() did not throw, 2: isSetUp() is true after a failure";
 }
 
 /**

@@ -77,7 +77,8 @@ void UserNamespace::writeUidMap(pid_t pid, uid_t container_uid, uid_t host_uid, 
     if (!file.is_open()) {
         throw CoffinException("failed to open " + path + ": " + std::strerror(errno));
     }
-    file << mapping;
+    // The kernel reports a refused mapping only when the data is written.
+    file << mapping << std::flush;
     if (!file.good()) {
         throw CoffinException("failed to write uid_map: " + std::string(std::strerror(errno)));
     }
@@ -102,7 +103,8 @@ void UserNamespace::writeGidMap(pid_t pid, gid_t container_gid, gid_t host_gid, 
     if (!file.is_open()) {
         throw CoffinException("failed to open " + path + ": " + std::strerror(errno));
     }
-    file << mapping;
+    // The kernel reports a refused mapping only when the data is written.
+    file << mapping << std::flush;
     if (!file.good()) {
         throw CoffinException("failed to write gid_map: " + std::string(std::strerror(errno)));
     }
@@ -121,7 +123,7 @@ void UserNamespace::denySetgroups(pid_t pid) {
         // setgroups file may not exist on older kernels; this is non-fatal.
         return;
     }
-    file << "deny";
+    file << "deny" << std::flush;
     if (!file.good()) {
         throw CoffinException("failed to write setgroups deny: " + std::string(std::strerror(errno)));
     }
