@@ -40,11 +40,14 @@ var knownBasenames = map[string]string{
 	"go.sum":         "go-sum",
 }
 
-// knownDirectoryPrefixes maps directory prefixes to categories,
-// allowing files in certain directories to be recognized.
-var knownDirectoryPrefixes = map[string]string{
-	".github/workflows/": "workflow",
-	".github/":           "github",
+// knownDirectoryPrefixes gives a category to the files in certain directories.
+// The first match applies, so a directory comes before its parent.
+var knownDirectoryPrefixes = []struct {
+	prefix   string
+	category string
+}{
+	{".github/workflows/", "workflow"},
+	{".github/", "github"},
 }
 
 // fileCategory returns the lint category for a file, or "" if it is unknown.
@@ -57,9 +60,9 @@ func fileCategory(rel string) string {
 	}
 
 	// Check directory-based rules.
-	for prefix, cat := range knownDirectoryPrefixes {
-		if strings.HasPrefix(rel, prefix) {
-			return cat
+	for _, directory := range knownDirectoryPrefixes {
+		if strings.HasPrefix(rel, directory.prefix) {
+			return directory.category
 		}
 	}
 
