@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -189,5 +190,27 @@ func loadPlanFile(path []byte) (*PlanFile, error) {
 }
 
 func defaultLoadPlanFile(path []byte) (*PlanFile, error) {
-	return &PlanFile{Changes: nil, YAMLHash: path, ClusterHash: path}, nil
+	data, err := os.ReadFile(string(path))
+	if err != nil {
+		return nil, fmt.Errorf("plan: read %s: %w", string(path), err)
+	}
+	plan := &PlanFile{}
+	plan.YAMLHash, plan.ClusterHash, plan.Changes = parsePlanData(data)
+	return plan, nil
+}
+
+// parsePlanData extracts plan fields from raw YAML bytes using simple
+// line-based parsing.
+func parsePlanData(data []byte) (yamlHash []byte, clusterHash []byte, changes []Change) {
+	lines := bytes.Split(data, []byte("\n"))
+	for _, line := range lines {
+		trimmed := bytes.TrimSpace(line)
+		if bytes.HasPrefix(trimmed, []byte("yaml_hash:")) {
+			yamlHash = bytes.TrimSpace(bytes.TrimPrefix(trimmed, []byte("yaml_hash:")))
+		}
+		if bytes.HasPrefix(trimmed, []byte("cluster_hash:")) {
+			clusterHash = bytes.TrimSpace(bytes.TrimPrefix(trimmed, []byte("cluster_hash:")))
+		}
+	}
+	return yamlHash, clusterHash, nil
 }

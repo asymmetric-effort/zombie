@@ -656,7 +656,13 @@ func TestApplySuccess(t *testing.T) {
 
 func TestApplyWithPlan(t *testing.T) {
 	d, _, _ := newDeps()
-	d.Cluster.(*mockCluster).version = []byte("p.yaml")
+	hash := []byte("plan-hash")
+	d.Cluster.(*mockCluster).version = hash
+	oldLoader := loadPlanFileFunc
+	defer func() { loadPlanFileFunc = oldLoader }()
+	loadPlanFileFunc = func(path []byte) (*PlanFile, error) {
+		return &PlanFile{ClusterHash: hash}, nil
+	}
 	if err := runApply(d, []byte("p.yaml"), false, false); err != nil {
 		t.Fatal(err)
 	}
@@ -781,7 +787,13 @@ func TestApplyCmd(t *testing.T) {
 
 func TestApplyPlanCmd(t *testing.T) {
 	d, _, _ := newDeps()
-	d.Cluster.(*mockCluster).version = []byte("x.yaml")
+	hash := []byte("cmd-hash")
+	d.Cluster.(*mockCluster).version = hash
+	oldLoader := loadPlanFileFunc
+	defer func() { loadPlanFileFunc = oldLoader }()
+	loadPlanFileFunc = func(path []byte) (*PlanFile, error) {
+		return &PlanFile{ClusterHash: hash}, nil
+	}
 	cmd := NewRootCmd(d)
 	cmd.SetArgs([]string{"apply", "x.yaml"})
 	if err := cmd.Execute(); err != nil {
@@ -797,9 +809,15 @@ func TestVerifyCIS(t *testing.T) {
 }
 
 func TestLoadPlanFile(t *testing.T) {
-	p, err := loadPlanFile([]byte("t.yaml"))
+	dir := t.TempDir()
+	path := filepath.Join(dir, "t.yaml")
+	content := []byte("version: 1\nyaml_hash: h1\ncluster_hash: h2\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := loadPlanFile([]byte(path))
 	if err != nil || p == nil {
-		t.Fatal("failed")
+		t.Fatalf("failed: %v", err)
 	}
 }
 
@@ -813,9 +831,13 @@ func TestPreApplyVersionErr(t *testing.T) {
 
 func TestApplyJoinHostFlow(t *testing.T) {
 	d, _, _ := newDeps()
-	hash := []byte("join.yaml")
+	hash := []byte("join-hash")
 	d.Cluster.(*mockCluster).version = hash
-	// loadPlanFile sets hashes to path, so they'll match.
+	oldLoader := loadPlanFileFunc
+	defer func() { loadPlanFileFunc = oldLoader }()
+	loadPlanFileFunc = func(path []byte) (*PlanFile, error) {
+		return &PlanFile{ClusterHash: hash}, nil
+	}
 	cmd := NewRootCmd(d)
 	cmd.SetArgs([]string{"apply", "join.yaml"})
 	_ = cmd.Execute()
@@ -1593,9 +1615,21 @@ func TestBackupUnlockError(t *testing.T) {
 }
 
 func TestDefaultLoadPlanFile(t *testing.T) {
-	p, err := defaultLoadPlanFile([]byte("test"))
+	dir := t.TempDir()
+	path := filepath.Join(dir, "plan.yaml")
+	content := []byte("version: 1\nyaml_hash: abc\ncluster_hash: def\n")
+	if err := os.WriteFile(path, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p, err := defaultLoadPlanFile([]byte(path))
 	if err != nil || p == nil {
-		t.Fatal("failed")
+		t.Fatalf("failed: %v", err)
+	}
+	if string(p.YAMLHash) != "abc" {
+		t.Errorf("yaml_hash = %q, want abc", p.YAMLHash)
+	}
+	if string(p.ClusterHash) != "def" {
+		t.Errorf("cluster_hash = %q, want def", p.ClusterHash)
 	}
 }
 
