@@ -8,11 +8,16 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-add_compile_options(
+# Warnings for the code of this project. Targets.cmake applies them to its own
+# targets only, because third-party code does not pass them on every compiler.
+set(LIBCOFFIN_WARNINGS
     -Wall
     -Wextra
     -Werror
     -Wpedantic
+)
+
+add_compile_options(
     -stdlib=libc++
     # cgo refuses objects that have embedded linker options.
     -fno-autolink
