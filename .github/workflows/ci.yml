@@ -10,6 +10,7 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
+      lint_all: ${{ steps.check.outputs.lint_all }}
       lint_go: ${{ steps.check.outputs.lint_go }}
       lint_cpp: ${{ steps.check.outputs.lint_cpp }}
       lint_md: ${{ steps.check.outputs.lint_md }}
@@ -35,6 +36,7 @@ jobs:
           # Run changes tool and parse output
           OUTPUT=$(go run ./tools changes "$BASE" 2>&1) || true
           # Set outputs based on stages found
+          echo "lint_all=$(echo "$OUTPUT" | grep -q 'lint:all' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "lint_go=$(echo "$OUTPUT" | grep -q 'lint:go' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "lint_cpp=$(echo "$OUTPUT" | grep -q 'lint:cpp' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "lint_md=$(echo "$OUTPUT" | grep -q 'lint:markdown' && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -46,6 +48,7 @@ jobs:
   lint:
     needs: changes
     if: >-
+      needs.changes.outputs.lint_all == 'true' ||
       needs.changes.outputs.lint_go == 'true' ||
       needs.changes.outputs.lint_cpp == 'true' ||
       needs.changes.outputs.lint_md == 'true' ||
