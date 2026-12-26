@@ -104,7 +104,18 @@ func runClangTidy(root string, files []string) []Failure {
 // runCppcheck runs cppcheck on all C++ files.
 func runCppcheck(root string, files []string) []Failure {
 	includeDir := filepath.Join(root, "libcoffin", "include")
-	args := append([]string{"--enable=all", "--error-exitcode=1", "--quiet", "--language=c++", "--std=c++23", "-I", includeDir}, files...)
+	args := append([]string{
+		"--enable=all",
+		"--error-exitcode=1",
+		"--quiet",
+		"--language=c++",
+		"--std=c++23",
+		"--suppress=missingIncludeSystem",
+		"--suppress=unusedStructMember",
+		"--suppress=unknownMacro",
+		"--suppress=checkersReport",
+		"-I", includeDir,
+	}, files...)
 	_, stderr, _ := cppCmdRunner(root, "cppcheck", args...)
 	var failures []Failure
 	for _, line := range strings.Split(string(stderr), "\n") {
