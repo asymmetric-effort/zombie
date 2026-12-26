@@ -137,9 +137,9 @@ Bytes frame(const Bytes& data) {
     Bytes framed;
     framed.reserve(kLengthShifts.size() + data.size());
     const auto length = static_cast<std::uint32_t>(data.size());
-    for (const unsigned int shift : kLengthShifts) {
-        framed.push_back(static_cast<std::uint8_t>((length >> shift) & kByteMask));
-    }
+    std::ranges::transform(kLengthShifts, std::back_inserter(framed), [length](unsigned int shift) noexcept {
+        return static_cast<std::uint8_t>((length >> shift) & kByteMask);
+    });
     framed.insert(framed.end(), data.begin(), data.end());
     return framed;
 }

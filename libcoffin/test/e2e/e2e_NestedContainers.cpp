@@ -10,24 +10,30 @@
  * seccomp profile are detected and skipped.
  */
 
-#include <stdlib.h>
 #include <string>
-#include <time.h>
 #ifdef __linux__
 
 #include "coffin/coffin.h"
 #include "coffin/container/ContainerManager.h"
+#include "coffin/test/ChildProcess.h"
 
+#include <gtest/gtest.h>
+
+#include <array>
 #include <cerrno>
-#include <cstring>
+#include <csignal>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <sched.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 namespace {
+
+/// @brief Number of containers to create at the same time.
+constexpr int kContainerCount = 5;
+
+/// @brief Size in bytes of the buffer for the state of a container.
+constexpr std::size_t kStateSize = 256;
 
 /**
  * @name TempBundleDir
@@ -71,16 +77,16 @@ class E2eNestedContainersTest : public ::testing::Test {};
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_OuterContainerLifecycle) {
     TempBundleDir const dir("outer_lc");
 
-    int const rc = coffin_create("nested-outer-1", dir.path().c_str());
-    ASSERT_EQ(rc, COFFIN_OK);
+    int const code = coffin_create("nested-outer-1", dir.path().c_str());
+    ASSERT_EQ(code, COFFIN_OK);
 
-    char buf[256] = {};
-    ASSERT_EQ(coffin_state("nested-outer-1", buf, sizeof(buf)), COFFIN_OK);
-    EXPECT_STREQ(buf, "created");
+    std::array<char, kStateSize> buf{};
+    ASSERT_EQ(coffin_state("nested-outer-1", buf.data(), buf.size()), COFFIN_OK);
+    EXPECT_STREQ(buf.data(), "created");
 
     ASSERT_EQ(coffin_start("nested-outer-1"), COFFIN_OK);
-    ASSERT_EQ(coffin_state("nested-outer-1", buf, sizeof(buf)), COFFIN_OK);
-    EXPECT_STREQ(buf, "running");
+    ASSERT_EQ(coffin_state("nested-outer-1", buf.data(), buf.size()), COFFIN_OK);
+    EXPECT_STREQ(buf.data(), "running");
 
     ASSERT_EQ(coffin_delete("nested-outer-1", 1), COFFIN_OK);
 }
@@ -93,10 +99,7 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerContainerInChildProces
     TempBundleDir const dir("inner_child");
     auto bundle_path = dir.path().string();
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0) << "fork failed: " << std::strerror(errno);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         // Attempt to enter a new user namespace (simulating nested container env).
         bool const in_namespace = (::unshare(CLONE_NEWUSER) == 0);
         if (!in_namespace && errno == EPERM) {
@@ -108,34 +111,30 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerContainerInChildProces
         // Create inner container.
         mgr.create("inner-1", bundle_path);
         if (mgr.state("inner-1") != "created") {
-            ::_exit(1);
+            return 1;
         }
 
         // Start inner container.
         mgr.start("inner-1");
         if (mgr.state("inner-1") != "running") {
-            ::_exit(2);
+            return 2;
         }
 
         // Kill inner container.
-        mgr.kill("inner-1", 15);
+        mgr.kill("inner-1", SIGTERM);
         if (mgr.state("inner-1") != "stopped") {
-            ::_exit(3);
+            return 3;
         }
 
         // Delete inner container.
         mgr.remove("inner-1", false);
         if (!mgr.list().empty()) {
-            ::_exit(4);
+            return 4;
         }
 
-        ::_exit(0);
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-    EXPECT_EQ(WEXITSTATUS(status), 0) << "Inner container lifecycle in child failed";
+        return 0;
+    });
+    EXPECT_EQ(exit_code, 0) << "Inner container lifecycle in child failed";
 }
 
 /**
@@ -152,10 +151,7 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerOuterSequence) {
     ASSERT_EQ(coffin_start("nested-seq-outer"), COFFIN_OK);
 
     // Create inner container in child process.
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         (void)::unshare(CLONE_NEWUSER);
 
         coffin::container::ContainerManager mgr;
@@ -163,29 +159,25 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerOuterSequence) {
         mgr.start("inner-seq");
 
         if (mgr.state("inner-seq") != "running") {
-            ::_exit(1);
+            return 1;
         }
 
         // Delete inner container.
         mgr.remove("inner-seq", true);
 
         if (!mgr.list().empty()) {
-            ::_exit(2);
+            return 2;
         }
-        ::_exit(0);
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-    EXPECT_EQ(WEXITSTATUS(status), 0);
+        return 0;
+    });
+    EXPECT_EQ(exit_code, 0);
 
     // Delete outer container.
     ASSERT_EQ(coffin_delete("nested-seq-outer", 1), COFFIN_OK);
 
     // Verify outer is gone.
-    char buf[256] = {};
-    EXPECT_NE(coffin_state("nested-seq-outer", buf, sizeof(buf)), COFFIN_OK);
+    std::array<char, kStateSize> buf{};
+    EXPECT_NE(coffin_state("nested-seq-outer", buf.data(), buf.size()), COFFIN_OK);
 }
 
 /**
@@ -196,40 +188,33 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NoResourceLeaks) {
     TempBundleDir const dir("leak_check");
     auto bundle_path = dir.path().string();
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         coffin::container::ContainerManager mgr;
 
         // Create multiple containers.
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < kContainerCount; ++i) {
             mgr.create("leak-" + std::to_string(i), bundle_path);
             mgr.start("leak-" + std::to_string(i));
         }
 
         // Verify all exist.
-        if (mgr.list().size() != 5) {
-            ::_exit(1);
+        if (mgr.list().size() != kContainerCount) {
+            return 1;
         }
 
         // Force-delete all.
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < kContainerCount; ++i) {
             mgr.remove("leak-" + std::to_string(i), true);
         }
 
         // Verify empty.
         if (!mgr.list().empty()) {
-            ::_exit(2);
+            return 2;
         }
 
-        ::_exit(0);
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-    EXPECT_EQ(WEXITSTATUS(status), 0);
+        return 0;
+    });
+    EXPECT_EQ(exit_code, 0);
 }
 
 /**
@@ -240,14 +225,11 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NamespaceNestedAttempt) {
     TempBundleDir const dir("ns_nested");
     auto bundle_path = dir.path().string();
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         // Try to create user + PID namespaces for real nesting.
         if (::unshare(CLONE_NEWUSER | CLONE_NEWPID) != 0) {
             // Cannot create namespaces - report as skip.
-            ::_exit(77);
+            return coffin::test::kNotPermitted;
         }
 
         // Inside new namespace, run container manager.
@@ -256,15 +238,9 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NamespaceNestedAttempt) {
         mgr.start("ns-inner");
         mgr.remove("ns-inner", true);
 
-        ::_exit(0);
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-
-    int const exit_code = WEXITSTATUS(status);
-    if (exit_code == 77) {
+        return 0;
+    });
+    if (exit_code == coffin::test::kNotPermitted) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (namespace nesting blocked)";
     }
     EXPECT_EQ(exit_code, 0);

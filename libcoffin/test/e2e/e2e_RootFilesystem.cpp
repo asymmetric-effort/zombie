@@ -9,23 +9,19 @@
  * are skipped in unprivileged Docker environments.
  */
 
-#include <stdlib.h>
 #include <string>
-#include <time.h>
 #ifdef __linux__
 
-#include "coffin/common/exceptions/CoffinException.h"
 #include "coffin/ns/MountNamespace.h"
+#include "coffin/test/ChildProcess.h"
+
+#include <gtest/gtest.h>
 
 #include <cerrno>
-#include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <sched.h>
 #include <sys/mount.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 namespace {
 
@@ -86,33 +82,23 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_RootfsDirectoryStructure) {
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
     TempRootfs const rootfs("pivot");
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0) << "fork failed: " << std::strerror(errno);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         // Need mount namespace for pivot_root.
         if (::unshare(CLONE_NEWNS) != 0) {
-            ::_exit(errno == EPERM ? 77 : 1);
+            return errno == EPERM ? coffin::test::kNotPermitted : 1;
+        }
+        if (::mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr) != 0) {
+            return 1;
         }
         // pivot_root requires the new root to be a mount point.
         // Bind-mount it onto itself first.
         if (::mount(rootfs.path().c_str(), rootfs.path().c_str(), nullptr, MS_BIND | MS_REC, nullptr) != 0) {
-            ::_exit(errno == EPERM ? 77 : 3);
+            return errno == EPERM ? coffin::test::kNotPermitted : 3;
         }
-        try {
-            coffin::ns::MountNamespace::pivotRoot(rootfs.path());
-            ::_exit(0);
-        } catch (const coffin::CoffinException&) {
-            ::_exit(errno == EPERM || errno == EINVAL ? 77 : 2);
-        }
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-
-    int const exit_code = WEXITSTATUS(status);
-    if (exit_code == 77) {
+        coffin::ns::MountNamespace::pivotRoot(rootfs.path());
+        return 0;
+    });
+    if (exit_code == coffin::test::kNotPermitted) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (pivot_root blocked)";
     }
     EXPECT_EQ(exit_code, 0);
@@ -125,29 +111,16 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountProc) {
     TempRootfs const rootfs("proc");
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         if (::unshare(CLONE_NEWNS) != 0) {
-            ::_exit(errno == EPERM ? 77 : 1);
+            return errno == EPERM ? coffin::test::kNotPermitted : 1;
         }
-        try {
-            coffin::ns::MountNamespace::mountProc(rootfs.path());
-            // Verify /proc was mounted.
-            auto proc_path = rootfs.path() / "proc" / "self";
-            ::_exit(std::filesystem::exists(proc_path) ? 0 : 3);
-        } catch (const coffin::CoffinException&) {
-            ::_exit(errno == EPERM ? 77 : 2);
-        }
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-
-    int const exit_code = WEXITSTATUS(status);
-    if (exit_code == 77) {
+        coffin::ns::MountNamespace::mountProc(rootfs.path());
+        // Verify /proc was mounted.
+        auto proc_path = rootfs.path() / "proc" / "self";
+        return std::filesystem::exists(proc_path) ? 0 : 3;
+    });
+    if (exit_code == coffin::test::kNotPermitted) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (mount blocked)";
     }
     EXPECT_EQ(exit_code, 0);
@@ -160,27 +133,14 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountProc) {
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountDev) {
     TempRootfs const rootfs("dev");
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         if (::unshare(CLONE_NEWNS) != 0) {
-            ::_exit(errno == EPERM ? 77 : 1);
+            return errno == EPERM ? coffin::test::kNotPermitted : 1;
         }
-        try {
-            coffin::ns::MountNamespace::mountDev(rootfs.path());
-            ::_exit(0);
-        } catch (const coffin::CoffinException&) {
-            ::_exit(errno == EPERM ? 77 : 2);
-        }
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-
-    int const exit_code = WEXITSTATUS(status);
-    if (exit_code == 77) {
+        coffin::ns::MountNamespace::mountDev(rootfs.path());
+        return 0;
+    });
+    if (exit_code == coffin::test::kNotPermitted) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (dev mount blocked)";
     }
     EXPECT_EQ(exit_code, 0);
@@ -193,27 +153,14 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountDev) {
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountTmp) {
     TempRootfs const rootfs("tmp");
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         if (::unshare(CLONE_NEWNS) != 0) {
-            ::_exit(errno == EPERM ? 77 : 1);
+            return errno == EPERM ? coffin::test::kNotPermitted : 1;
         }
-        try {
-            coffin::ns::MountNamespace::mountTmp(rootfs.path());
-            ::_exit(0);
-        } catch (const coffin::CoffinException&) {
-            ::_exit(errno == EPERM ? 77 : 2);
-        }
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-
-    int const exit_code = WEXITSTATUS(status);
-    if (exit_code == 77) {
+        coffin::ns::MountNamespace::mountTmp(rootfs.path());
+        return 0;
+    });
+    if (exit_code == coffin::test::kNotPermitted) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (tmpfs mount blocked)";
     }
     EXPECT_EQ(exit_code, 0);
@@ -232,28 +179,15 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
     std::filesystem::create_directories(bind_src);
     std::ofstream(bind_src / "testfile") << "bind-mount-data";
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         coffin::ns::MountNamespace mount_ns(rootfs.path());
         mount_ns.addBindMount({.source = bind_src, .target = "mnt", .read_only = true});
-        try {
-            mount_ns.setup();
-            ::_exit(mount_ns.isSetUp() ? 0 : 1);
-        } catch (const coffin::CoffinException&) {
-            ::_exit(errno == EPERM ? 77 : 2);
-        }
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-
-    int const exit_code = WEXITSTATUS(status);
+        mount_ns.setup();
+        return mount_ns.isSetUp() ? 0 : 1;
+    });
     std::filesystem::remove_all(bind_src);
 
-    if (exit_code == 77) {
+    if (exit_code == coffin::test::kNotPermitted) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (bind mount blocked)";
     }
     EXPECT_EQ(exit_code, 0);
@@ -266,28 +200,15 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_FullMountNamespaceSetup) {
     TempRootfs const rootfs("full");
 
-    pid_t const pid = ::fork();
-    ASSERT_GE(pid, 0);
-
-    if (pid == 0) {
+    const int exit_code = coffin::test::runInChild([&]() -> int {
         coffin::ns::MountNamespace mount_ns(rootfs.path());
-        try {
-            mount_ns.setup();
-            if (!mount_ns.isSetUp()) {
-                ::_exit(1);
-            }
-            ::_exit(0);
-        } catch (const coffin::CoffinException&) {
-            ::_exit(errno == EPERM ? 77 : 2);
+        mount_ns.setup();
+        if (!mount_ns.isSetUp()) {
+            return 1;
         }
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-
-    int const exit_code = WEXITSTATUS(status);
-    if (exit_code == 77) {
+        return 0;
+    });
+    if (exit_code == coffin::test::kNotPermitted) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (mount namespace setup blocked)";
     }
     EXPECT_EQ(exit_code, 0);

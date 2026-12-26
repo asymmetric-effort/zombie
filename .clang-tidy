@@ -44,5 +44,6 @@ HeaderFilterRegex: ".*/libcoffin/(include|src|test)/.*"
 CheckOptions:
   # C cannot set the size of an enum, and coffin_errc is part of the C interface.
   performance-enum-size.EnumIgnoreList: "::coffin_errc"
-  # modernize-deprecated-headers forbids signal.h, but only signal.h has kill().
-  misc-include-cleaner.IgnoreHeaders: "signal\\.h"
+  # modernize-deprecated-headers forbids these headers, but only signal.h has
+  # kill(), and glibc defines the macros of waitpid() first in stdlib.h.
+  misc-include-cleaner.IgnoreHeaders: "(signal|stdlib)\\.h"

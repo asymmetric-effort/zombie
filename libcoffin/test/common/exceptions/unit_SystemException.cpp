@@ -5,8 +5,9 @@
 
 #include "coffin/common/exceptions/SystemException.h"
 
-#include <cerrno>
 #include <gtest/gtest.h>
+
+#include <cerrno>
 #include <string>
 
 /**
@@ -16,4 +17,5 @@
 TEST(SystemExceptionTest, unit_SystemException_Message) {
     const coffin::SystemException error("mount failed", EPERM);
     EXPECT_EQ(std::string(error.what()), "mount failed: Operation not permitted");
+    EXPECT_EQ(error.errorNumber(), EPERM);
 }

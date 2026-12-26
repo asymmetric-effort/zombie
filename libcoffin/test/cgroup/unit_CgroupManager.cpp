@@ -7,9 +7,20 @@
 #ifdef __linux__
 
 #include "coffin/cgroup/CgroupManager.h"
+#include "coffin/test/CgroupLimit.h"
 
-#include <filesystem>
 #include <gtest/gtest.h>
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+namespace {
+
+/// @brief Memory limit for the tests, 256 MiB in bytes.
+constexpr std::uint64_t kMemoryLimit = 268435456;
+
+}  // namespace
 
 /**
  * @name unit_CgroupManager_Construction
@@ -57,10 +68,10 @@ TEST(CgroupManagerTest, unit_CgroupManager_SetupGraceful) {
  * @brief Verify that setMemoryLimit returns false when cgroup is not available.
  */
 TEST(CgroupManagerTest, unit_CgroupManager_MemoryLimitUnavailable) {
-    coffin::cgroup::CgroupManager mgr("test-cgroup-memlimit");
+    coffin::cgroup::CgroupManager const mgr("test-cgroup-memlimit");
 
     // Without setup(), cgroup is not available.
-    EXPECT_FALSE(mgr.setMemoryLimit(1024 * 1024));
+    EXPECT_FALSE(mgr.setMemoryLimit(kMemoryLimit));
 }
 
 /**
@@ -68,7 +79,7 @@ TEST(CgroupManagerTest, unit_CgroupManager_MemoryLimitUnavailable) {
  * @brief Verify that setCpuLimit returns false when cgroup is not available.
  */
 TEST(CgroupManagerTest, unit_CgroupManager_CpuLimitUnavailable) {
-    coffin::cgroup::CgroupManager mgr("test-cgroup-cpulimit");
+    coffin::cgroup::CgroupManager const mgr("test-cgroup-cpulimit");
 
     // Without setup(), cgroup is not available.
     EXPECT_FALSE(mgr.setCpuLimit({.quota_usec = 50000}));
@@ -123,21 +134,15 @@ TEST(CgroupManagerTest, unit_CgroupManager_SetupAndLimits) {
         GTEST_SKIP() << "cgroup setup failed (permissions)";
     }
 
-    // Try setting memory limit.
-    bool const mem_result = mgr.setMemoryLimit(256 * 1024 * 1024);
-    // May fail due to permissions; just verify no crash.
-    (void)mem_result;
+    // The kernel must have each limit that the manager reports as set. Without
+    // the controllers, the files do not exist and the manager reports a failure.
+    EXPECT_EQ(mgr.setMemoryLimit(kMemoryLimit),
+              coffin::test::readLimit(mgr.cgroupPath() / "memory.max") == std::to_string(kMemoryLimit));
+    EXPECT_EQ(mgr.setCpuLimit({.quota_usec = 50000, .period_usec = 100000}),
+              coffin::test::readLimit(mgr.cgroupPath() / "cpu.max") == "50000 100000");
 
-    // Try setting CPU limit.
-    bool const cpu_result = mgr.setCpuLimit({.quota_usec = 50000, .period_usec = 100000});
-    (void)cpu_result;
-
-    // Read usage (may be 0 or actual value).
-    auto mem_usage = mgr.memoryUsage();
-    (void)mem_usage;
-
-    auto cpu_stats = mgr.cpuStats();
-    (void)cpu_stats;
+    // No process is in the group, so it used no CPU time.
+    EXPECT_EQ(mgr.cpuStats().usage_usec, 0U);
 }
 
 #endif  // __linux__

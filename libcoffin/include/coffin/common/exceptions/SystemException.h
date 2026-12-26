@@ -25,6 +25,16 @@ public:
      * @param error_number The value of errno after the system call.
      */
     SystemException(const std::string& operation, int error_number);
+
+    /**
+     * @name errorNumber
+     * @brief Return the value of errno after the system call.
+     * @return The error number.
+     */
+    [[nodiscard]] int errorNumber() const noexcept;
+
+private:
+    int error_number_;  ///< The value of errno after the system call.
 };
 
 }  // namespace coffin

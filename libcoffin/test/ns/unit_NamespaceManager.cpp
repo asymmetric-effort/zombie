@@ -3,16 +3,15 @@
  * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
  */
 
-#include <stdlib.h>
 #ifdef __linux__
 
 #include "coffin/common/exceptions/CoffinException.h"
 #include "coffin/ns/NamespaceManager.h"
+#include "coffin/test/ChildProcess.h"
+
+#include <gtest/gtest.h>
 
 #include <filesystem>
-#include <gtest/gtest.h>
-#include <sys/types.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 /**
@@ -59,22 +58,16 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_AddBindMount) {
  * its process.
  */
 TEST(NamespaceManagerTest, unit_NamespaceManager_SetupFailsClosed) {
-    const pid_t pid = ::fork();
-    ASSERT_GE(pid, 0);
-    if (pid == 0) {
-        coffin::ns::NamespaceManager mgr("/nonexistent/coffin-rootfs", "coffin-test");
+    const int result = coffin::test::runInChild([] {
+        coffin::ns::NamespaceManager manager("/nonexistent/coffin-rootfs", "coffin-test");
         try {
-            mgr.setup();
+            manager.setup();
         } catch (const coffin::CoffinException&) {
-            ::_exit(mgr.isSetUp() ? 2 : 0);
+            return manager.isSetUp() ? 2 : 0;
         }
-        ::_exit(1);
-    }
-
-    int status = 0;
-    ASSERT_EQ(::waitpid(pid, &status, 0), pid);
-    ASSERT_TRUE(WIFEXITED(status));
-    EXPECT_EQ(WEXITSTATUS(status), 0) << "1: setup() did not throw, 2: isSetUp() is true after a failure";
+        return 1;
+    });
+    EXPECT_EQ(result, 0) << "1: setup() did not throw, 2: isSetUp() is true after a failure";
 }
 
 /**

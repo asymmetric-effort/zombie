@@ -7,9 +7,11 @@
 #include "coffin/container/Container.h"
 #include "coffin/oci/Bundle.h"
 
+#include <gtest/gtest.h>
+
+#include <csignal>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 #include <utility>
 
@@ -119,7 +121,7 @@ TEST(ContainerTest, unit_Container_KillRunning) {
     coffin::container::Container container("test-6", std::move(bundle));
 
     container.start();
-    container.kill(9);
+    container.kill(SIGKILL);
     EXPECT_EQ(container.state(), coffin::container::ContainerState::Stopped);
 }
 
@@ -132,7 +134,7 @@ TEST(ContainerTest, unit_Container_KillNotRunning) {
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("test-7", std::move(bundle));
 
-    EXPECT_THROW(container.kill(9), coffin::CoffinException);
+    EXPECT_THROW(container.kill(SIGKILL), coffin::CoffinException);
 }
 
 /**

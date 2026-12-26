@@ -9,6 +9,7 @@
 #include "coffin/ns/UserNamespace.h"
 
 #include <gtest/gtest.h>
+
 #include <unistd.h>
 
 /**
@@ -16,9 +17,9 @@
  * @brief Verify that UserNamespace captures the current UID and GID.
  */
 TEST(UserNamespaceTest, unit_UserNamespace_Construction) {
-    coffin::ns::UserNamespace const ns;
-    EXPECT_EQ(ns.hostUid(), getuid());
-    EXPECT_EQ(ns.hostGid(), getgid());
+    coffin::ns::UserNamespace const name_space;
+    EXPECT_EQ(name_space.hostUid(), getuid());
+    EXPECT_EQ(name_space.hostGid(), getgid());
 }
 
 /**
@@ -26,9 +27,9 @@ TEST(UserNamespaceTest, unit_UserNamespace_Construction) {
  * @brief Verify that UserNamespace accepts a specific PID.
  */
 TEST(UserNamespaceTest, unit_UserNamespace_ConstructionWithPid) {
-    coffin::ns::UserNamespace const ns(getpid());
-    EXPECT_EQ(ns.hostUid(), getuid());
-    EXPECT_EQ(ns.hostGid(), getgid());
+    coffin::ns::UserNamespace const name_space(getpid());
+    EXPECT_EQ(name_space.hostUid(), getuid());
+    EXPECT_EQ(name_space.hostGid(), getgid());
 }
 
 /**
@@ -36,9 +37,9 @@ TEST(UserNamespaceTest, unit_UserNamespace_ConstructionWithPid) {
  * @brief Verify that pid=0 is treated as self (uses getpid()).
  */
 TEST(UserNamespaceTest, unit_UserNamespace_ConstructionWithZeroPid) {
-    coffin::ns::UserNamespace const ns(0);
-    EXPECT_EQ(ns.hostUid(), getuid());
-    EXPECT_EQ(ns.hostGid(), getgid());
+    coffin::ns::UserNamespace const name_space(0);
+    EXPECT_EQ(name_space.hostUid(), getuid());
+    EXPECT_EQ(name_space.hostGid(), getgid());
 }
 
 /**
@@ -77,8 +78,8 @@ TEST(UserNamespaceTest, unit_UserNamespace_DenySetgroupsInvalidPid) {
  * set. The kernel permits only one write.
  */
 TEST(UserNamespaceTest, unit_UserNamespace_SetupWithoutNewNamespace) {
-    coffin::ns::UserNamespace ns;
-    EXPECT_THROW(ns.setup(), coffin::CoffinException);
+    coffin::ns::UserNamespace const name_space;
+    EXPECT_THROW(name_space.setup(), coffin::CoffinException);
 }
 
 #endif  // __linux__

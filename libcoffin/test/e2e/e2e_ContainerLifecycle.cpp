@@ -13,16 +13,23 @@
 
 #include "coffin/coffin.h"
 
+#include <gtest/gtest.h>
+
+#include <array>
 #include <csignal>
-#include <cstring>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
-#include <signal.h>
 #include <string>
 #include <vector>
 
 namespace {
+
+/// @brief Size in bytes of the buffer for the state of a container.
+constexpr std::size_t kStateSize = 256;
+
+/// @brief Size in bytes of the buffer for the list of containers.
+constexpr std::size_t kListSize = 4096;
 
 /**
  * @name TempBundleDir
@@ -64,28 +71,28 @@ protected:
      * @brief Clean up any containers created during the test.
      */
     void TearDown() override {
-        for (const auto& id : created_ids_) {
-            coffin_delete(id.c_str(), 1);
+        for (const auto& container_id : created_ids_) {
+            coffin_delete(container_id.c_str(), 1);
         }
     }
 
     /**
      * @name trackContainer
      * @brief Track a container ID for cleanup in TearDown.
-     * @param id Container ID to track.
+     * @param container_id Container ID to track.
      */
-    void trackContainer(const std::string& id) { created_ids_.push_back(id); }
+    void trackContainer(const std::string& container_id) { created_ids_.push_back(container_id); }
 
     /**
      * @name getState
      * @brief Helper to get container state as a string.
-     * @param id Container ID.
+     * @param container_id Container ID.
      * @return State string, or empty string on error.
      */
-    std::string getState(const std::string& id) {
-        char buf[256] = {};
-        if (coffin_state(id.c_str(), buf, sizeof(buf)) == COFFIN_OK) {
-            return {buf};
+    [[nodiscard]] static std::string getState(const std::string& container_id) {
+        std::array<char, kStateSize> buf{};
+        if (coffin_state(container_id.c_str(), buf.data(), buf.size()) == COFFIN_OK) {
+            return buf.data();
         }
         return "";
     }
@@ -102,8 +109,8 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_CreateAndVerifyState) {
     TempBundleDir const dir("create_state");
     trackContainer("lc-create-1");
 
-    int const rc = coffin_create("lc-create-1", dir.path().c_str());
-    ASSERT_EQ(rc, COFFIN_OK);
+    int const code = coffin_create("lc-create-1", dir.path().c_str());
+    ASSERT_EQ(code, COFFIN_OK);
 
     EXPECT_EQ(getState("lc-create-1"), "created");
 }
@@ -119,8 +126,8 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_StartAndVerifyRunning) 
     ASSERT_EQ(coffin_create("lc-start-1", dir.path().c_str()), COFFIN_OK);
     ASSERT_EQ(getState("lc-start-1"), "created");
 
-    int const rc = coffin_start("lc-start-1");
-    ASSERT_EQ(rc, COFFIN_OK);
+    int const code = coffin_start("lc-start-1");
+    ASSERT_EQ(code, COFFIN_OK);
 
     EXPECT_EQ(getState("lc-start-1"), "running");
 }
@@ -137,8 +144,8 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_KillAndVerifyStopped) {
     ASSERT_EQ(coffin_start("lc-kill-1"), COFFIN_OK);
     ASSERT_EQ(getState("lc-kill-1"), "running");
 
-    int const rc = coffin_kill("lc-kill-1", SIGTERM);
-    ASSERT_EQ(rc, COFFIN_OK);
+    int const code = coffin_kill("lc-kill-1", SIGTERM);
+    ASSERT_EQ(code, COFFIN_OK);
 
     EXPECT_EQ(getState("lc-kill-1"), "stopped");
 }
@@ -152,11 +159,11 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_DeleteAndVerifyNotFound
 
     ASSERT_EQ(coffin_create("lc-del-1", dir.path().c_str()), COFFIN_OK);
 
-    int const rc = coffin_delete("lc-del-1", 0);
-    ASSERT_EQ(rc, COFFIN_OK);
+    int const code = coffin_delete("lc-del-1", 0);
+    ASSERT_EQ(code, COFFIN_OK);
 
-    char buf[256] = {};
-    int const state_rc = coffin_state("lc-del-1", buf, sizeof(buf));
+    std::array<char, kStateSize> buf{};
+    int const state_rc = coffin_state("lc-del-1", buf.data(), buf.size());
     EXPECT_NE(state_rc, COFFIN_OK);
 }
 
@@ -190,8 +197,8 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_FullLifecycle) {
     ASSERT_EQ(coffin_delete("lc-full-1", 0), COFFIN_OK);
 
     // 8. Verify NOT_FOUND
-    char buf[256] = {};
-    EXPECT_NE(coffin_state("lc-full-1", buf, sizeof(buf)), COFFIN_OK);
+    std::array<char, kStateSize> buf{};
+    EXPECT_NE(coffin_state("lc-full-1", buf.data(), buf.size()), COFFIN_OK);
 }
 
 /**
@@ -202,8 +209,8 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_RunCreatesAndStarts) {
     TempBundleDir const dir("run");
     trackContainer("lc-run-1");
 
-    int const rc = coffin_run("lc-run-1", dir.path().c_str());
-    ASSERT_EQ(rc, COFFIN_OK);
+    int const code = coffin_run("lc-run-1", dir.path().c_str());
+    ASSERT_EQ(code, COFFIN_OK);
 
     EXPECT_EQ(getState("lc-run-1"), "running");
 }
@@ -218,10 +225,10 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_ListContainsContainer) 
 
     ASSERT_EQ(coffin_create("lc-list-1", dir.path().c_str()), COFFIN_OK);
 
-    char buf[4096] = {};
-    ASSERT_EQ(coffin_list(buf, sizeof(buf)), COFFIN_OK);
+    std::array<char, kListSize> buf{};
+    ASSERT_EQ(coffin_list(buf.data(), buf.size()), COFFIN_OK);
 
-    std::string const list_str(buf);
+    std::string const list_str(buf.data());
     EXPECT_NE(list_str.find("lc-list-1"), std::string::npos);
 }
 
@@ -235,11 +242,11 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_ForceDeleteRunning) {
     ASSERT_EQ(coffin_run("lc-force-1", dir.path().c_str()), COFFIN_OK);
     ASSERT_EQ(getState("lc-force-1"), "running");
 
-    int const rc = coffin_delete("lc-force-1", 1);
-    ASSERT_EQ(rc, COFFIN_OK);
+    int const code = coffin_delete("lc-force-1", 1);
+    ASSERT_EQ(code, COFFIN_OK);
 
-    char buf[256] = {};
-    EXPECT_NE(coffin_state("lc-force-1", buf, sizeof(buf)), COFFIN_OK);
+    std::array<char, kStateSize> buf{};
+    EXPECT_NE(coffin_state("lc-force-1", buf.data(), buf.size()), COFFIN_OK);
 }
 
 /**
@@ -262,9 +269,9 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_MultipleContainers) {
     EXPECT_EQ(getState("lc-multi-a"), "running");
     EXPECT_EQ(getState("lc-multi-b"), "created");
 
-    char buf[4096] = {};
-    ASSERT_EQ(coffin_list(buf, sizeof(buf)), COFFIN_OK);
-    std::string const list_str(buf);
+    std::array<char, kListSize> buf{};
+    ASSERT_EQ(coffin_list(buf.data(), buf.size()), COFFIN_OK);
+    std::string const list_str(buf.data());
     EXPECT_NE(list_str.find("lc-multi-a"), std::string::npos);
     EXPECT_NE(list_str.find("lc-multi-b"), std::string::npos);
 }
@@ -280,8 +287,8 @@ TEST_F(E2eContainerLifecycleTest, e2e_ContainerLifecycle_KillWithSIGKILL) {
     ASSERT_EQ(coffin_create("lc-sigkill-1", dir.path().c_str()), COFFIN_OK);
     ASSERT_EQ(coffin_start("lc-sigkill-1"), COFFIN_OK);
 
-    int const rc = coffin_kill("lc-sigkill-1", SIGKILL);
-    ASSERT_EQ(rc, COFFIN_OK);
+    int const code = coffin_kill("lc-sigkill-1", SIGKILL);
+    ASSERT_EQ(code, COFFIN_OK);
 
     EXPECT_EQ(getState("lc-sigkill-1"), "stopped");
 }

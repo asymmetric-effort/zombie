@@ -50,6 +50,9 @@ enum class ContainerState : std::uint8_t {
  */
 class Container {
 public:
+    /// @brief The identifier of a process.
+    using ProcessId = pid_t;
+
     /**
      * @name Container
      * @brief Construct a container from an ID and an OCI bundle.
@@ -117,13 +120,13 @@ public:
      * @brief Return the PID of the container's init process.
      * @return Process ID, or 0 if no process is running.
      */
-    [[nodiscard]] pid_t pid() const noexcept;
+    [[nodiscard]] ProcessId pid() const noexcept;
 
 private:
     std::string id_;                                 ///< Unique container identifier.
     ContainerState state_{ContainerState::Created};  ///< Current lifecycle state.
     oci::Bundle bundle_;                             ///< OCI bundle for this container.
-    pid_t pid_ = 0;                                  ///< PID of the container's init process.
+    ProcessId pid_ = 0;                              ///< PID of the container's init process.
 #ifdef __linux__
     std::unique_ptr<ns::NamespaceManager> ns_manager_;       ///< Namespace manager for this container.
     std::unique_ptr<cgroup::CgroupManager> cgroup_manager_;  ///< Cgroup resource limits.

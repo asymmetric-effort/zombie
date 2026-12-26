@@ -11,76 +11,28 @@
 
 #include "coffin/coffin.h"
 #include "coffin/observability/Observer.h"
+#include "coffin/test/SocketListener.h"
 
-#include <cerrno>
-#include <cstdint>
-#include <cstring>
 #include <gtest/gtest.h>
-#include <stdio.h>
+
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <thread>
 #include <vector>
 
-#ifdef __linux__
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <unistd.h>
-#endif
+namespace {
+
+/// @brief Size in bytes of the length before each message.
+constexpr std::ptrdiff_t kLengthSize = 4;
+
+}  // namespace
 
 /**
  * @name E2eObservabilityTest
  * @brief Test fixture for observability end-to-end tests.
  */
-class E2eObservabilityTest : public ::testing::Test {
-protected:
-#ifdef __linux__
-    /**
-     * @name createListenerSocket
-     * @brief Create a Unix domain socket listener at the given path.
-     * @param path Socket path.
-     * @return Listening socket fd, or -1 on failure.
-     */
-    int createListenerSocket(const std::string& path) {
-        // Remove any existing socket file.
-        ::unlink(path.c_str());
-
-        int const fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
-        if (fd < 0) {
-            return -1;
-        }
-
-        struct sockaddr_un addr{};
-        addr.sun_family = AF_UNIX;
-        std::strncpy(addr.sun_path, path.c_str(), sizeof(addr.sun_path) - 1);
-
-        if (::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
-            ::close(fd);
-            return -1;
-        }
-
-        if (::listen(fd, 1) < 0) {
-            ::close(fd);
-            return -1;
-        }
-
-        socket_paths_.push_back(path);
-        return fd;
-    }
-
-    /**
-     * @name TearDown
-     * @brief Clean up socket files.
-     */
-    void TearDown() override {
-        for (const auto& path : socket_paths_) {
-            ::unlink(path.c_str());
-        }
-    }
-
-private:
-    std::vector<std::string> socket_paths_;
-#endif
-};
+class E2eObservabilityTest : public ::testing::Test {};
 
 /**
  * @name e2e_Observability_SetLogSocketPath
@@ -107,8 +59,8 @@ TEST_F(E2eObservabilityTest, e2e_Observability_SetStatsSocketPath) {
  * @brief Set log socket path through the C interface.
  */
 TEST_F(E2eObservabilityTest, e2e_Observability_CInterfaceSetLogSocket) {
-    int const rc = coffin_set_log_socket("/tmp/coffin_e2e_obs_clog.sock");
-    EXPECT_EQ(rc, COFFIN_OK);
+    int const code = coffin_set_log_socket("/tmp/coffin_e2e_obs_clog.sock");
+    EXPECT_EQ(code, COFFIN_OK);
 }
 
 /**
@@ -116,8 +68,8 @@ TEST_F(E2eObservabilityTest, e2e_Observability_CInterfaceSetLogSocket) {
  * @brief Set stats socket path through the C interface.
  */
 TEST_F(E2eObservabilityTest, e2e_Observability_CInterfaceSetStatsSocket) {
-    int const rc = coffin_set_stats_socket("/tmp/coffin_e2e_obs_cstats.sock");
-    EXPECT_EQ(rc, COFFIN_OK);
+    int const code = coffin_set_stats_socket("/tmp/coffin_e2e_obs_cstats.sock");
+    EXPECT_EQ(code, COFFIN_OK);
 }
 
 /**
@@ -125,12 +77,13 @@ TEST_F(E2eObservabilityTest, e2e_Observability_CInterfaceSetStatsSocket) {
  * @brief Verify protobuf wire format serialization of a log entry.
  */
 TEST_F(E2eObservabilityTest, e2e_Observability_SerializeLogEntry) {
-    coffin::observability::LogEntry entry;
-    entry.timestamp_unix_nano = 1700000000000000000LL;
-    entry.severity = coffin::observability::Severity::Informational;
-    entry.message = {'t', 'e', 's', 't'};
-    entry.container_id = "e2e-obs-1";
-    entry.operation = "create";
+    const coffin::observability::LogEntry entry{
+        .timestamp_unix_nano = 1700000000000000000LL,
+        .severity = coffin::observability::Severity::Informational,
+        .message = {'t', 'e', 's', 't'},
+        .container_id = "e2e-obs-1",
+        .operation = "create",
+    };
 
     auto bytes = coffin::observability::Observer::serializeLogEntry(entry);
 
@@ -148,13 +101,15 @@ TEST_F(E2eObservabilityTest, e2e_Observability_SerializeLogEntry) {
  * @brief Verify protobuf wire format serialization of a stats message.
  */
 TEST_F(E2eObservabilityTest, e2e_Observability_SerializeStatsMessage) {
-    coffin::observability::StatsMessage msg;
-    msg.container_id = "e2e-obs-stats-1";
-    msg.healthy = true;
-    msg.heartbeat = 42;
-    msg.memory_bytes = 1024 * 1024;
-    msg.cpu_usage_usec = 500000;
-    msg.pid_count = 1;
+    const coffin::observability::StatsMessage msg{
+        .container_id = "e2e-obs-stats-1",
+        .healthy = true,
+        .heartbeat = 42,
+        .memory_bytes = 1048576,
+        .cpu_usage_usec = 500000,
+        .pid_count = 1,
+        .extra_entries = {},
+    };
 
     auto bytes = coffin::observability::Observer::serializeStatsMessage(msg);
 
@@ -167,12 +122,13 @@ TEST_F(E2eObservabilityTest, e2e_Observability_SerializeStatsMessage) {
  * @brief Verify serialized log entry contains expected field data.
  */
 TEST_F(E2eObservabilityTest, e2e_Observability_LogEntryFieldsPresent) {
-    coffin::observability::LogEntry entry;
-    entry.timestamp_unix_nano = 12345678;
-    entry.severity = coffin::observability::Severity::Error;
-    entry.message = {'e', 'r', 'r'};
-    entry.container_id = "obs-fields-1";
-    entry.operation = "start";
+    const coffin::observability::LogEntry entry{
+        .timestamp_unix_nano = 12345678,
+        .severity = coffin::observability::Severity::Error,
+        .message = {'e', 'r', 'r'},
+        .container_id = "obs-fields-1",
+        .operation = "start",
+    };
 
     auto bytes = coffin::observability::Observer::serializeLogEntry(entry);
 
@@ -187,12 +143,14 @@ TEST_F(E2eObservabilityTest, e2e_Observability_LogEntryFieldsPresent) {
  * @brief Verify serialized stats message contains expected metric keys.
  */
 TEST_F(E2eObservabilityTest, e2e_Observability_StatsMessageFieldsPresent) {
-    coffin::observability::StatsMessage msg;
-    msg.container_id = "obs-stats-fields";
-    msg.healthy = true;
-    msg.heartbeat = 99;
-    msg.memory_bytes = 2048;
-    msg.cpu_usage_usec = 500;
+    const coffin::observability::StatsMessage msg{
+        .container_id = "obs-stats-fields",
+        .healthy = true,
+        .heartbeat = 99,
+        .memory_bytes = 2048,
+        .cpu_usage_usec = 500,
+        .extra_entries = {},
+    };
 
     auto bytes = coffin::observability::Observer::serializeStatsMessage(msg);
 
@@ -209,45 +167,30 @@ TEST_F(E2eObservabilityTest, e2e_Observability_StatsMessageFieldsPresent) {
  * @brief Set up a listener, send a log entry, and verify data is received.
  */
 TEST_F(E2eObservabilityTest, e2e_Observability_SendLogToSocket) {
-    std::string const sock_path = "/tmp/coffin_e2e_obs_send_log.sock";
-    int listener = createListenerSocket(sock_path);
-    ASSERT_GE(listener, 0) << "Failed to create listener: " << std::strerror(errno);
+    const coffin::test::SocketListener listener("coffin_e2e_obs_send_log.sock");
+    std::vector<std::uint8_t> received;
+    std::thread receiver([&] { received = listener.receive(); });
 
-    // Accept in a separate thread.
-    std::vector<std::uint8_t> received_data;
-    std::thread acceptor([&]() {
-        int const client = ::accept(listener, nullptr, nullptr);
-        if (client < 0) {
-            return;
-        }
-        char buf[4096] = {};
-        ssize_t const n = ::read(client, buf, sizeof(buf));
-        if (n > 0) {
-            received_data.assign(buf, buf + n);
-        }
-        ::close(client);
-    });
+    const coffin::observability::LogEntry entry{
+        .timestamp_unix_nano = 9999,
+        .severity = coffin::observability::Severity::Warning,
+        .message = {'h', 'i'},
+        .container_id = "e2e-send-log",
+        .operation = "kill",
+    };
 
-    coffin::observability::Observer obs;
-    obs.setLogSocket(sock_path);
+    {
+        coffin::observability::Observer obs;
+        obs.setLogSocket(listener.path());
+        obs.sendLog(entry);
+    }  // The Observer closes its socket, so the receiver stops.
+    receiver.join();
 
-    coffin::observability::LogEntry entry;
-    entry.timestamp_unix_nano = 9999;
-    entry.severity = coffin::observability::Severity::Warning;
-    entry.message = {'h', 'i'};
-    entry.container_id = "e2e-send-log";
-    entry.operation = "kill";
-
-    obs.sendLog(entry);
-
-    // Give acceptor time to receive.
-    acceptor.join();
-    ::close(listener);
-
-    // If the observer connected and sent data, received_data should be non-empty.
-    // Note: If the observer cannot connect (timing issue), it silently drops.
-    // This is by design. We just verify no crash occurred.
-    SUCCEED();
+    const auto message = coffin::observability::Observer::serializeLogEntry(entry);
+    ASSERT_EQ(received.size(), kLengthSize + message.size());
+    EXPECT_EQ(received[kLengthSize - 1], message.size());
+    received.erase(received.begin(), received.begin() + kLengthSize);
+    EXPECT_EQ(received, message);
 }
 
 /**
@@ -255,34 +198,29 @@ TEST_F(E2eObservabilityTest, e2e_Observability_SendLogToSocket) {
  * @brief Set up a listener, send stats, and verify data is received.
  */
 TEST_F(E2eObservabilityTest, e2e_Observability_SendStatsToSocket) {
-    std::string const sock_path = "/tmp/coffin_e2e_obs_send_stats.sock";
-    int listener = createListenerSocket(sock_path);
-    ASSERT_GE(listener, 0);
+    const coffin::test::SocketListener listener("coffin_e2e_obs_send_stats.sock");
+    std::vector<std::uint8_t> received;
+    std::thread receiver([&] { received = listener.receive(); });
 
-    std::thread acceptor([&]() {
-        int const client = ::accept(listener, nullptr, nullptr);
-        if (client < 0) {
-            return;
-        }
-        char buf[4096] = {};
-        (void)::read(client, buf, sizeof(buf));
-        ::close(client);
-    });
+    const coffin::observability::StatsMessage msg{
+        .container_id = "e2e-send-stats",
+        .healthy = true,
+        .heartbeat = 1,
+        .extra_entries = {},
+    };
 
-    coffin::observability::Observer obs;
-    obs.setStatsSocket(sock_path);
+    {
+        coffin::observability::Observer obs;
+        obs.setStatsSocket(listener.path());
+        obs.sendStats(msg);
+    }  // The Observer closes its socket, so the receiver stops.
+    receiver.join();
 
-    coffin::observability::StatsMessage msg;
-    msg.container_id = "e2e-send-stats";
-    msg.healthy = true;
-    msg.heartbeat = 1;
-
-    obs.sendStats(msg);
-
-    acceptor.join();
-    ::close(listener);
-
-    SUCCEED();
+    const auto message = coffin::observability::Observer::serializeStatsMessage(msg);
+    ASSERT_EQ(received.size(), kLengthSize + message.size());
+    EXPECT_EQ(received[kLengthSize - 1], message.size());
+    received.erase(received.begin(), received.begin() + kLengthSize);
+    EXPECT_EQ(received, message);
 }
 
 /**
@@ -295,9 +233,11 @@ TEST_F(E2eObservabilityTest, e2e_Observability_SocketReconnectOnFailure) {
     obs.setLogSocket("/tmp/coffin_e2e_obs_nonexistent.sock");
 
     // Sending should not crash or throw.
-    coffin::observability::LogEntry entry;
-    entry.container_id = "reconnect-test";
-    entry.operation = "test";
+    const coffin::observability::LogEntry entry{
+        .message = {},
+        .container_id = "reconnect-test",
+        .operation = "test",
+    };
 
     EXPECT_NO_THROW(obs.sendLog(entry));
 

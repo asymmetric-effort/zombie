@@ -8,11 +8,21 @@
 
 #include "coffin/security/SeccompFilter.h"
 
-#include <algorithm>
 #include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstddef>
 #include <linux/audit.h>
 #include <linux/seccomp.h>
+#include <memory>
 #include <sys/syscall.h>
+
+namespace {
+
+/// @brief Instructions of a filter that do not depend on the number of calls.
+constexpr std::size_t kFixedInstructions = 6;
+
+}  // namespace
 
 /**
  * @name unit_SeccompFilter_Construction
@@ -82,7 +92,7 @@ TEST(SeccompFilterTest, unit_SeccompFilter_BuildProgram) {
     // Program should have:
     // 3 (arch check) + 1 (load syscall nr) + N (syscall checks) + 1 (kill) + 1 (allow)
     // = N + 6 instructions.
-    auto expected = filter.allowedSyscalls().size() + 6;
+    auto expected = filter.allowedSyscalls().size() + kFixedInstructions;
     EXPECT_EQ(prog.size(), expected);
 }
 
@@ -142,10 +152,13 @@ TEST(SeccompFilterTest, unit_SeccompFilter_ProgramStructure) {
  * @brief Verify that SeccompFilter can be copy-constructed.
  */
 TEST(SeccompFilterTest, unit_SeccompFilter_CopyConstructor) {
-    coffin::security::SeccompFilter const filter1;
-    coffin::security::SeccompFilter const filter2(filter1);
+    auto original = std::make_unique<coffin::security::SeccompFilter>();
+    const auto expected = original->allowedSyscalls();
+    coffin::security::SeccompFilter const copy(*original);
 
-    EXPECT_EQ(filter1.allowedSyscalls(), filter2.allowedSyscalls());
+    // The copy must keep its own list of calls.
+    original.reset();
+    EXPECT_EQ(copy.allowedSyscalls(), expected);
 }
 
 /**

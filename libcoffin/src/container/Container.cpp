@@ -15,7 +15,6 @@
 
 #include <cerrno>
 #include <csignal>
-#include <sys/types.h>
 #include <memory>
 #include <string>
 #include <utility>
@@ -147,6 +146,6 @@ void Container::kill(int signal) {
  * @brief Return the PID of the container's init process.
  * @return Process ID, or 0 if no process is running.
  */
-pid_t Container::pid() const noexcept { return pid_; }
+Container::ProcessId Container::pid() const noexcept { return pid_; }
 
 }  // namespace coffin::container

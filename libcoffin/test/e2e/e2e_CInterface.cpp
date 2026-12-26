@@ -11,14 +11,22 @@
 
 #include "coffin/coffin.h"
 
-#include <cstring>
+#include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 #include <vector>
 
 namespace {
+
+/// @brief Size in bytes of the buffer for the state of a container.
+constexpr std::size_t kStateSize = 256;
+
+/// @brief Size in bytes of the buffer for the list of containers.
+constexpr std::size_t kListSize = 1024;
 
 /**
  * @name TempBundleDir
@@ -60,17 +68,17 @@ protected:
      * @brief Clean up any containers created during the test.
      */
     void TearDown() override {
-        for (const auto& id : created_ids_) {
-            coffin_delete(id.c_str(), 1);
+        for (const auto& container_id : created_ids_) {
+            coffin_delete(container_id.c_str(), 1);
         }
     }
 
     /**
      * @name trackContainer
      * @brief Track a container ID for cleanup in TearDown.
-     * @param id Container ID to track.
+     * @param container_id Container ID to track.
      */
-    void trackContainer(const std::string& id) { created_ids_.push_back(id); }
+    void trackContainer(const std::string& container_id) { created_ids_.push_back(container_id); }
 
 private:
     std::vector<std::string> created_ids_;
@@ -84,8 +92,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_CreateWithValidInputs) {
     TempBundleDir const dir("create_valid");
     trackContainer("cif-create-1");
 
-    int const rc = coffin_create("cif-create-1", dir.path().c_str());
-    EXPECT_EQ(rc, COFFIN_OK);
+    int const code = coffin_create("cif-create-1", dir.path().c_str());
+    EXPECT_EQ(code, COFFIN_OK);
 }
 
 /**
@@ -98,10 +106,10 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StateWithValidInputs) {
 
     ASSERT_EQ(coffin_create("cif-state-1", dir.path().c_str()), COFFIN_OK);
 
-    char buf[256] = {};
-    int const rc = coffin_state("cif-state-1", buf, sizeof(buf));
-    EXPECT_EQ(rc, COFFIN_OK);
-    EXPECT_STREQ(buf, "created");
+    std::array<char, kStateSize> buf{};
+    int const code = coffin_state("cif-state-1", buf.data(), buf.size());
+    EXPECT_EQ(code, COFFIN_OK);
+    EXPECT_STREQ(buf.data(), "created");
 }
 
 /**
@@ -114,8 +122,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StartWithValidInputs) {
 
     ASSERT_EQ(coffin_create("cif-start-1", dir.path().c_str()), COFFIN_OK);
 
-    int const rc = coffin_start("cif-start-1");
-    EXPECT_EQ(rc, COFFIN_OK);
+    int const code = coffin_start("cif-start-1");
+    EXPECT_EQ(code, COFFIN_OK);
 }
 
 /**
@@ -126,12 +134,12 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_RunWithValidInputs) {
     TempBundleDir const dir("run_valid");
     trackContainer("cif-run-1");
 
-    int const rc = coffin_run("cif-run-1", dir.path().c_str());
-    EXPECT_EQ(rc, COFFIN_OK);
+    int const code = coffin_run("cif-run-1", dir.path().c_str());
+    EXPECT_EQ(code, COFFIN_OK);
 
-    char buf[256] = {};
-    ASSERT_EQ(coffin_state("cif-run-1", buf, sizeof(buf)), COFFIN_OK);
-    EXPECT_STREQ(buf, "running");
+    std::array<char, kStateSize> buf{};
+    ASSERT_EQ(coffin_state("cif-run-1", buf.data(), buf.size()), COFFIN_OK);
+    EXPECT_STREQ(buf.data(), "running");
 }
 
 /**
@@ -144,11 +152,11 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_ListWithValidInputs) {
 
     ASSERT_EQ(coffin_create("cif-list-1", dir.path().c_str()), COFFIN_OK);
 
-    char buf[1024] = {};
-    int const rc = coffin_list(buf, sizeof(buf));
-    EXPECT_EQ(rc, COFFIN_OK);
+    std::array<char, kListSize> buf{};
+    int const code = coffin_list(buf.data(), buf.size());
+    EXPECT_EQ(code, COFFIN_OK);
 
-    std::string const list_str(buf);
+    std::string const list_str(buf.data());
     EXPECT_NE(list_str.find("cif-list-1"), std::string::npos);
 }
 
@@ -163,8 +171,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_KillWithValidInputs) {
     ASSERT_EQ(coffin_create("cif-kill-1", dir.path().c_str()), COFFIN_OK);
     ASSERT_EQ(coffin_start("cif-kill-1"), COFFIN_OK);
 
-    int const rc = coffin_kill("cif-kill-1", 15);  // SIGTERM
-    EXPECT_EQ(rc, COFFIN_OK);
+    int const code = coffin_kill("cif-kill-1", 15);  // SIGTERM
+    EXPECT_EQ(code, COFFIN_OK);
 }
 
 /**
@@ -176,11 +184,11 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteWithValidInputs) {
 
     ASSERT_EQ(coffin_create("cif-delete-1", dir.path().c_str()), COFFIN_OK);
 
-    int const rc = coffin_delete("cif-delete-1", 0);
-    EXPECT_EQ(rc, COFFIN_OK);
+    int const code = coffin_delete("cif-delete-1", 0);
+    EXPECT_EQ(code, COFFIN_OK);
 
-    char buf[256] = {};
-    int const state_rc = coffin_state("cif-delete-1", buf, sizeof(buf));
+    std::array<char, kStateSize> buf{};
+    int const state_rc = coffin_state("cif-delete-1", buf.data(), buf.size());
     EXPECT_NE(state_rc, COFFIN_OK);
 }
 
@@ -190,8 +198,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteWithValidInputs) {
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_CreateNullId) {
     TempBundleDir const dir("null_id");
-    int const rc = coffin_create(nullptr, dir.path().c_str());
-    EXPECT_EQ(rc, COFFIN_ERR_INVALID_ARGUMENT);
+    int const code = coffin_create(nullptr, dir.path().c_str());
+    EXPECT_EQ(code, COFFIN_ERR_INVALID_ARGUMENT);
 }
 
 /**
@@ -199,8 +207,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_CreateNullId) {
  * @brief Verify coffin_create returns INVALID_ARGUMENT for NULL bundle path.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_CreateNullBundlePath) {
-    int const rc = coffin_create("null-bundle", nullptr);
-    EXPECT_EQ(rc, COFFIN_ERR_INVALID_ARGUMENT);
+    int const code = coffin_create("null-bundle", nullptr);
+    EXPECT_EQ(code, COFFIN_ERR_INVALID_ARGUMENT);
 }
 
 /**
@@ -208,8 +216,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_CreateNullBundlePath) {
  * @brief Verify coffin_start returns INVALID_ARGUMENT for NULL id.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_StartNullId) {
-    int const rc = coffin_start(nullptr);
-    EXPECT_EQ(rc, COFFIN_ERR_INVALID_ARGUMENT);
+    int const code = coffin_start(nullptr);
+    EXPECT_EQ(code, COFFIN_ERR_INVALID_ARGUMENT);
 }
 
 /**
@@ -228,11 +236,11 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_RunNullInputs) {
  * @brief Verify coffin_state returns INVALID_ARGUMENT for NULL inputs.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_StateNullInputs) {
-    char buf[256] = {};
-    EXPECT_EQ(coffin_state(nullptr, buf, sizeof(buf)), COFFIN_ERR_INVALID_ARGUMENT);
+    std::array<char, kStateSize> buf{};
+    EXPECT_EQ(coffin_state(nullptr, buf.data(), buf.size()), COFFIN_ERR_INVALID_ARGUMENT);
     EXPECT_EQ(coffin_state("some-id", nullptr, 256), COFFIN_ERR_INVALID_ARGUMENT);
-    EXPECT_EQ(coffin_state("some-id", buf, 0), COFFIN_ERR_INVALID_ARGUMENT);
-    EXPECT_EQ(coffin_state("some-id", buf, -1), COFFIN_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(coffin_state("some-id", buf.data(), 0), COFFIN_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(coffin_state("some-id", buf.data(), -1), COFFIN_ERR_INVALID_ARGUMENT);
 }
 
 /**
@@ -241,9 +249,9 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StateNullInputs) {
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_ListNullInputs) {
     EXPECT_EQ(coffin_list(nullptr, 256), COFFIN_ERR_INVALID_ARGUMENT);
-    char buf[256] = {};
-    EXPECT_EQ(coffin_list(buf, 0), COFFIN_ERR_INVALID_ARGUMENT);
-    EXPECT_EQ(coffin_list(buf, -1), COFFIN_ERR_INVALID_ARGUMENT);
+    std::array<char, kStateSize> buf{};
+    EXPECT_EQ(coffin_list(buf.data(), 0), COFFIN_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(coffin_list(buf.data(), -1), COFFIN_ERR_INVALID_ARGUMENT);
 }
 
 /**
@@ -267,9 +275,9 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteNullId) {
  * @brief Verify coffin_state returns error for nonexistent container.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_StateNonexistentId) {
-    char buf[256] = {};
-    int const rc = coffin_state("nonexistent-cif-xyz", buf, sizeof(buf));
-    EXPECT_NE(rc, COFFIN_OK);
+    std::array<char, kStateSize> buf{};
+    int const code = coffin_state("nonexistent-cif-xyz", buf.data(), buf.size());
+    EXPECT_NE(code, COFFIN_OK);
 }
 
 /**
@@ -277,8 +285,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StateNonexistentId) {
  * @brief Verify coffin_start returns error for nonexistent container.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_StartNonexistentId) {
-    int const rc = coffin_start("nonexistent-cif-start");
-    EXPECT_NE(rc, COFFIN_OK);
+    int const code = coffin_start("nonexistent-cif-start");
+    EXPECT_NE(code, COFFIN_OK);
 }
 
 /**
@@ -286,8 +294,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_StartNonexistentId) {
  * @brief Verify coffin_kill returns error for nonexistent container.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_KillNonexistentId) {
-    int const rc = coffin_kill("nonexistent-cif-kill", 9);
-    EXPECT_NE(rc, COFFIN_OK);
+    int const code = coffin_kill("nonexistent-cif-kill", 9);
+    EXPECT_NE(code, COFFIN_OK);
 }
 
 /**
@@ -295,8 +303,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_KillNonexistentId) {
  * @brief Verify coffin_delete returns error for nonexistent container.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteNonexistentId) {
-    int const rc = coffin_delete("nonexistent-cif-del", 0);
-    EXPECT_NE(rc, COFFIN_OK);
+    int const code = coffin_delete("nonexistent-cif-del", 0);
+    EXPECT_NE(code, COFFIN_OK);
 }
 
 /**
@@ -309,8 +317,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DuplicateCreate) {
 
     ASSERT_EQ(coffin_create("cif-dup-1", dir.path().c_str()), COFFIN_OK);
 
-    int const rc = coffin_create("cif-dup-1", dir.path().c_str());
-    EXPECT_NE(rc, COFFIN_OK);
+    int const code = coffin_create("cif-dup-1", dir.path().c_str());
+    EXPECT_NE(code, COFFIN_OK);
 }
 
 /**
@@ -318,8 +326,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DuplicateCreate) {
  * @brief Verify that starting a nonexistent container returns error.
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_StartWithoutCreate) {
-    int const rc = coffin_start("cif-never-created");
-    EXPECT_NE(rc, COFFIN_OK);
+    int const code = coffin_start("cif-never-created");
+    EXPECT_NE(code, COFFIN_OK);
 }
 
 /**
@@ -333,8 +341,8 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteRunningWithoutForce) {
     ASSERT_EQ(coffin_create("cif-del-running-1", dir.path().c_str()), COFFIN_OK);
     ASSERT_EQ(coffin_start("cif-del-running-1"), COFFIN_OK);
 
-    int const rc = coffin_delete("cif-del-running-1", 0);
-    EXPECT_NE(rc, COFFIN_OK);
+    int const code = coffin_delete("cif-del-running-1", 0);
+    EXPECT_NE(code, COFFIN_OK);
 }
 
 /**
@@ -343,7 +351,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_DeleteRunningWithoutForce) {
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_NoExceptionsLeak) {
     // All of these should return error codes without throwing.
-    char buf[256] = {};
+    std::array<char, kStateSize> buf{};
 
     EXPECT_NO_THROW({
         coffin_create(nullptr, nullptr);
@@ -357,7 +365,7 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_NoExceptionsLeak) {
 
     EXPECT_NO_THROW({
         coffin_start("no-such-container-xyz");
-        coffin_state("no-such-container-xyz", buf, sizeof(buf));
+        coffin_state("no-such-container-xyz", buf.data(), buf.size());
         coffin_kill("no-such-container-xyz", 9);
         coffin_delete("no-such-container-xyz", 1);
     });
@@ -369,9 +377,9 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_NoExceptionsLeak) {
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_SendFdNullInputs) {
     EXPECT_EQ(coffin_send_fd(0, nullptr, 1), COFFIN_ERR_INVALID_ARGUMENT);
-    int const fd = 0;
-    EXPECT_EQ(coffin_send_fd(0, &fd, 0), COFFIN_ERR_INVALID_ARGUMENT);
-    EXPECT_EQ(coffin_send_fd(0, &fd, -1), COFFIN_ERR_INVALID_ARGUMENT);
+    int const descriptor = 0;
+    EXPECT_EQ(coffin_send_fd(0, &descriptor, 0), COFFIN_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(coffin_send_fd(0, &descriptor, -1), COFFIN_ERR_INVALID_ARGUMENT);
 }
 
 /**
@@ -380,9 +388,9 @@ TEST_F(E2eCInterfaceTest, e2e_CInterface_SendFdNullInputs) {
  */
 TEST_F(E2eCInterfaceTest, e2e_CInterface_RecvFdNullInputs) {
     EXPECT_EQ(coffin_recv_fd(0, nullptr, 1), COFFIN_ERR_INVALID_ARGUMENT);
-    int fd = 0;
-    EXPECT_EQ(coffin_recv_fd(0, &fd, 0), COFFIN_ERR_INVALID_ARGUMENT);
-    EXPECT_EQ(coffin_recv_fd(0, &fd, -1), COFFIN_ERR_INVALID_ARGUMENT);
+    int descriptor = 0;
+    EXPECT_EQ(coffin_recv_fd(0, &descriptor, 0), COFFIN_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(coffin_recv_fd(0, &descriptor, -1), COFFIN_ERR_INVALID_ARGUMENT);
 }
 
 /**

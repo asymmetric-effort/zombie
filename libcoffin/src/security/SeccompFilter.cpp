@@ -36,15 +36,15 @@
 
 namespace coffin::security {
 
+namespace {
+
 /**
- * @name SeccompFilter
- * @brief Construct a SeccompFilter with the default allowed syscall list.
- *
- * The default list includes all syscalls needed by a Go runtime on the
- * architecture that libcoffin is compiled for.
+ * @name defaultSyscalls
+ * @brief Return all system calls that a Go runtime needs.
+ * @return The sorted numbers for the architecture that libcoffin is compiled for.
  */
-SeccompFilter::SeccompFilter() {
-    allowed_syscalls_ = {
+std::vector<std::uint32_t> defaultSyscalls() {
+    std::vector<std::uint32_t> syscalls = {
         SYS_read,
         SYS_write,
         SYS_close,
@@ -186,12 +186,24 @@ SeccompFilter::SeccompFilter() {
     };
 
     // Sort for deterministic BPF program generation.
-    std::ranges::sort(allowed_syscalls_);
+    std::ranges::sort(syscalls);
 
     // Remove duplicates (should not exist, but be safe).
-    const auto duplicates = std::ranges::unique(allowed_syscalls_);
-    allowed_syscalls_.erase(duplicates.begin(), duplicates.end());
+    const auto duplicates = std::ranges::unique(syscalls);
+    syscalls.erase(duplicates.begin(), duplicates.end());
+    return syscalls;
 }
+
+}  // namespace
+
+/**
+ * @name SeccompFilter
+ * @brief Construct a SeccompFilter with the default allowed syscall list.
+ *
+ * The default list includes all syscalls needed by a Go runtime on the
+ * architecture that libcoffin is compiled for.
+ */
+SeccompFilter::SeccompFilter() : allowed_syscalls_(defaultSyscalls()) {}
 
 /**
  * @name buildProgram

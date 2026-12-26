@@ -143,6 +143,7 @@ func runCppcheck(root string, files []string) []Failure {
 		"--template={file}:{line}:{column}: {severity}: {message} [{id}]",
 		"--template-location=",
 		"-I", libcoffinDir + "/include",
+		"-I", libcoffinDir + "/test/include",
 		"-D__linux__",
 		"-D__aarch64__",
 	}

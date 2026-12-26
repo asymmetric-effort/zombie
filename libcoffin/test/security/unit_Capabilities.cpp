@@ -43,9 +43,7 @@ TEST(CapabilitiesTest, unit_Capabilities_LastCapability) {
  * This is acceptable in test processes.
  */
 TEST(CapabilitiesTest, unit_Capabilities_SetNoNewPrivs) {
-    coffin::security::Capabilities caps;
-
-    bool const result = caps.setNoNewPrivs();
+    bool const result = coffin::security::Capabilities::setNoNewPrivs();
     EXPECT_TRUE(result);
 }
 
@@ -54,10 +52,8 @@ TEST(CapabilitiesTest, unit_Capabilities_SetNoNewPrivs) {
  * @brief Verify that isNoNewPrivsSet returns true after setting.
  */
 TEST(CapabilitiesTest, unit_Capabilities_IsNoNewPrivsSet) {
-    coffin::security::Capabilities caps;
-
     // Set no_new_privs (may already be set from previous test).
-    caps.setNoNewPrivs();
+    coffin::security::Capabilities::setNoNewPrivs();
 
     EXPECT_TRUE(coffin::security::Capabilities::isNoNewPrivsSet());
 }
@@ -70,9 +66,7 @@ TEST(CapabilitiesTest, unit_Capabilities_IsNoNewPrivsSet) {
  * but the overall operation should return true (tolerating EPERM).
  */
 TEST(CapabilitiesTest, unit_Capabilities_DropAll) {
-    coffin::security::Capabilities caps;
-
-    bool const result = caps.dropAll();
+    bool const result = coffin::security::Capabilities::dropAll();
     // Should succeed or tolerate permission errors.
     EXPECT_TRUE(result);
 }

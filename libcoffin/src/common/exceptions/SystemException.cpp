@@ -19,6 +19,13 @@ namespace coffin {
  * @param error_number The value of errno after the system call.
  */
 SystemException::SystemException(const std::string& operation, int error_number)
-    : CoffinException(operation + ": " + std::system_category().message(error_number)) {}
+    : CoffinException(operation + ": " + std::system_category().message(error_number)), error_number_(error_number) {}
+
+/**
+ * @name errorNumber
+ * @brief Return the value of errno after the system call.
+ * @return The error number.
+ */
+int SystemException::errorNumber() const noexcept { return error_number_; }
 
 }  // namespace coffin

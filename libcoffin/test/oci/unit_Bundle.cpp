@@ -6,9 +6,10 @@
 #include "coffin/common/exceptions/CoffinException.h"
 #include "coffin/oci/Bundle.h"
 
+#include <gtest/gtest.h>
+
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 
 namespace {
@@ -25,7 +26,7 @@ public:
      * @param create_config Whether to create config.json.
      * @param create_rootfs Whether to create rootfs directory.
      */
-    explicit TempBundleDir(bool create_config = true, bool create_rootfs = true)
+    TempBundleDir(bool create_config, bool create_rootfs)
         : path_(std::filesystem::temp_directory_path() / ("coffin_test_bundle_" + std::to_string(counter_++))) {
         std::filesystem::create_directories(path_);
         if (create_config) {
@@ -57,7 +58,7 @@ private:
  * @brief Verify that a valid bundle directory is parsed correctly.
  */
 TEST(BundleTest, unit_Bundle_ValidBundle) {
-    TempBundleDir const dir;
+    TempBundleDir const dir(true, true);
     coffin::oci::Bundle const bundle(dir.path());
 
     EXPECT_EQ(bundle.path(), std::filesystem::absolute(dir.path()));
@@ -70,7 +71,7 @@ TEST(BundleTest, unit_Bundle_ValidBundle) {
  * @brief Verify that a nonexistent directory throws CoffinException.
  */
 TEST(BundleTest, unit_Bundle_NonexistentDirectory) {
-    EXPECT_THROW(coffin::oci::Bundle("/tmp/coffin_nonexistent_bundle_dir_12345"), coffin::CoffinException);
+    EXPECT_THROW(const coffin::oci::Bundle bundle("/tmp/coffin_nonexistent_bundle_dir_12345"), coffin::CoffinException);
 }
 
 /**
@@ -79,7 +80,7 @@ TEST(BundleTest, unit_Bundle_NonexistentDirectory) {
  */
 TEST(BundleTest, unit_Bundle_MissingConfig) {
     TempBundleDir const dir(false, true);
-    EXPECT_THROW(coffin::oci::Bundle(dir.path()), coffin::CoffinException);
+    EXPECT_THROW(const coffin::oci::Bundle bundle(dir.path()), coffin::CoffinException);
 }
 
 /**
@@ -88,7 +89,7 @@ TEST(BundleTest, unit_Bundle_MissingConfig) {
  */
 TEST(BundleTest, unit_Bundle_MissingRootfs) {
     TempBundleDir const dir(true, false);
-    EXPECT_THROW(coffin::oci::Bundle(dir.path()), coffin::CoffinException);
+    EXPECT_THROW(const coffin::oci::Bundle bundle(dir.path()), coffin::CoffinException);
 }
 
 /**
@@ -98,6 +99,6 @@ TEST(BundleTest, unit_Bundle_MissingRootfs) {
 TEST(BundleTest, unit_Bundle_NotADirectory) {
     auto file_path = std::filesystem::temp_directory_path() / "coffin_test_file_not_dir";
     std::ofstream(file_path) << "not a directory";
-    EXPECT_THROW((coffin::oci::Bundle(file_path)), coffin::CoffinException);
+    EXPECT_THROW(const coffin::oci::Bundle bundle(file_path), coffin::CoffinException);
     std::filesystem::remove(file_path);
 }

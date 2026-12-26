@@ -5,8 +5,9 @@
 
 #include "coffin/common/exceptions/CoffinException.h"
 
-#include <exception>
 #include <gtest/gtest.h>
+
+#include <exception>
 #include <stdexcept>
 #include <string>
 
@@ -16,10 +17,10 @@
  */
 TEST(CoffinExceptionTest, unit_CoffinException) {
     const std::string message = "test error message";
-    const coffin::CoffinException ex(message);
+    const coffin::CoffinException error(message);
 
     // Verify the message is preserved.
-    EXPECT_STREQ(ex.what(), message.c_str());
+    EXPECT_STREQ(error.what(), message.c_str());
 
     // Verify it is catchable as std::runtime_error.
     try {

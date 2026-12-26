@@ -9,21 +9,32 @@
 #include "coffin/common/exceptions/CoffinException.h"
 #include "coffin/fd/FdPasser.h"
 
-#include <cstring>
-#include <fcntl.h>
 #include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <fcntl.h>
+#include <memory>
+#include <string>
 #include <unistd.h>
+
+namespace {
+
+/// @brief Size in bytes of the buffer for a read, more than each test sends.
+constexpr std::size_t kReadSize = 64;
+
+}  // namespace
 
 /**
  * @name unit_FdPasser_SocketPairCreation
  * @brief Verify that SocketPair creates two valid file descriptors.
  */
 TEST(FdPasserTest, unit_FdPasser_SocketPairCreation) {
-    coffin::fd::SocketPair const sp;
+    coffin::fd::SocketPair const pair;
 
-    EXPECT_GE(sp.parentFd(), 0);
-    EXPECT_GE(sp.childFd(), 0);
-    EXPECT_NE(sp.parentFd(), sp.childFd());
+    EXPECT_GE(pair.parentFd(), 0);
+    EXPECT_GE(pair.childFd(), 0);
+    EXPECT_NE(pair.parentFd(), pair.childFd());
 }
 
 /**
@@ -31,16 +42,18 @@ TEST(FdPasserTest, unit_FdPasser_SocketPairCreation) {
  * @brief Verify that SocketPair can be move-constructed.
  */
 TEST(FdPasserTest, unit_FdPasser_SocketPairMove) {
-    coffin::fd::SocketPair sp1;
-    int const parent = sp1.parentFd();
-    int const child = sp1.childFd();
+    auto source = std::make_unique<coffin::fd::SocketPair>();
+    int const parent = source->parentFd();
+    int const child = source->childFd();
 
-    coffin::fd::SocketPair const sp2(std::move(sp1));
+    coffin::fd::SocketPair const target(std::move(*source));
 
-    EXPECT_EQ(sp2.parentFd(), parent);
-    EXPECT_EQ(sp2.childFd(), child);
-    EXPECT_EQ(sp1.parentFd(), -1);
-    EXPECT_EQ(sp1.childFd(), -1);
+    // The source owns nothing after the move, so it must not close the sockets.
+    source.reset();
+    EXPECT_EQ(target.parentFd(), parent);
+    EXPECT_EQ(target.childFd(), child);
+    EXPECT_NE(::fcntl(parent, F_GETFD), -1);
+    EXPECT_NE(::fcntl(child, F_GETFD), -1);
 }
 
 /**
@@ -48,14 +61,21 @@ TEST(FdPasserTest, unit_FdPasser_SocketPairMove) {
  * @brief Verify that SocketPair supports move assignment.
  */
 TEST(FdPasserTest, unit_FdPasser_SocketPairMoveAssign) {
-    coffin::fd::SocketPair sp1;
-    coffin::fd::SocketPair sp2;
-    int const parent = sp1.parentFd();
+    auto source = std::make_unique<coffin::fd::SocketPair>();
+    coffin::fd::SocketPair target;
+    int const parent = source->parentFd();
+    int const child = source->childFd();
+    int const replaced = target.parentFd();
 
-    sp2 = std::move(sp1);
+    target = std::move(*source);
 
-    EXPECT_EQ(sp2.parentFd(), parent);
-    EXPECT_EQ(sp1.parentFd(), -1);
+    // The source owns nothing after the move, so it must not close the sockets.
+    source.reset();
+    EXPECT_EQ(target.parentFd(), parent);
+    EXPECT_EQ(target.childFd(), child);
+    EXPECT_NE(::fcntl(parent, F_GETFD), -1);
+    EXPECT_NE(::fcntl(child, F_GETFD), -1);
+    EXPECT_EQ(::fcntl(replaced, F_GETFD), -1);
 }
 
 /**
@@ -63,14 +83,14 @@ TEST(FdPasserTest, unit_FdPasser_SocketPairMoveAssign) {
  * @brief Verify that individual sides of a SocketPair can be closed.
  */
 TEST(FdPasserTest, unit_FdPasser_SocketPairClose) {
-    coffin::fd::SocketPair sp;
+    coffin::fd::SocketPair pair;
 
-    sp.closeParent();
-    EXPECT_EQ(sp.parentFd(), -1);
-    EXPECT_GE(sp.childFd(), 0);
+    pair.closeParent();
+    EXPECT_EQ(pair.parentFd(), -1);
+    EXPECT_GE(pair.childFd(), 0);
 
-    sp.closeChild();
-    EXPECT_EQ(sp.childFd(), -1);
+    pair.closeChild();
+    EXPECT_EQ(pair.childFd(), -1);
 }
 
 /**
@@ -81,8 +101,8 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvSingleFd) {
     coffin::fd::SocketPair const transport;
 
     // Create a pipe to pass as an FD.
-    int pipe_fds[2];
-    ASSERT_EQ(::pipe(pipe_fds), 0);
+    std::array<int, 2> pipe_fds{};
+    ASSERT_EQ(::pipe2(pipe_fds.data(), O_CLOEXEC), 0);
 
     // Send the write end of the pipe.
     coffin::fd::FdPasser::sendFds(transport.parentFd(), {pipe_fds[1]});
@@ -94,12 +114,12 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvSingleFd) {
 
     // The received FD should be a different number but refer to the same pipe.
     // Write through the received FD, read from the original read end.
-    const char* msg = "hello";
-    EXPECT_EQ(::write(received[0], msg, 5), 5);
+    const std::string msg = "hello";
+    EXPECT_EQ(::write(received[0], msg.data(), msg.size()), msg.size());
 
-    char buf[16] = {};
-    EXPECT_EQ(::read(pipe_fds[0], buf, sizeof(buf)), 5);
-    EXPECT_EQ(std::string(buf, 5), "hello");
+    std::array<char, kReadSize> buf{};
+    EXPECT_EQ(::read(pipe_fds[0], buf.data(), buf.size()), msg.size());
+    EXPECT_EQ(std::string(buf.data()), msg);
 
     ::close(pipe_fds[0]);
     ::close(pipe_fds[1]);
@@ -114,10 +134,10 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvMultipleFds) {
     coffin::fd::SocketPair const transport;
 
     // Create two pipes.
-    int pipe1[2];
-    int pipe2[2];
-    ASSERT_EQ(::pipe(pipe1), 0);
-    ASSERT_EQ(::pipe(pipe2), 0);
+    std::array<int, 2> pipe1{};
+    std::array<int, 2> pipe2{};
+    ASSERT_EQ(::pipe2(pipe1.data(), O_CLOEXEC), 0);
+    ASSERT_EQ(::pipe2(pipe2.data(), O_CLOEXEC), 0);
 
     coffin::fd::FdPasser::sendFds(transport.parentFd(), {pipe1[1], pipe2[1]});
     auto received = coffin::fd::FdPasser::recvFds({.socket_fd = transport.childFd(), .expected_count = 2});
@@ -130,10 +150,10 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvMultipleFds) {
     EXPECT_EQ(::write(received[0], "a", 1), 1);
     EXPECT_EQ(::write(received[1], "b", 1), 1);
 
-    char buf1[2] = {};
-    char buf2[2] = {};
-    EXPECT_EQ(::read(pipe1[0], buf1, 1), 1);
-    EXPECT_EQ(::read(pipe2[0], buf2, 1), 1);
+    std::array<char, 2> buf1{};
+    std::array<char, 2> buf2{};
+    EXPECT_EQ(::read(pipe1[0], buf1.data(), 1), 1);
+    EXPECT_EQ(::read(pipe2[0], buf2.data(), 1), 1);
     EXPECT_EQ(buf1[0], 'a');
     EXPECT_EQ(buf2[0], 'b');
 
@@ -150,9 +170,9 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvMultipleFds) {
  * @brief Verify that sending zero file descriptors throws.
  */
 TEST(FdPasserTest, unit_FdPasser_SendEmptyThrows) {
-    coffin::fd::SocketPair const sp;
+    coffin::fd::SocketPair const pair;
 
-    EXPECT_THROW(coffin::fd::FdPasser::sendFds(sp.parentFd(), {}), coffin::CoffinException);
+    EXPECT_THROW(coffin::fd::FdPasser::sendFds(pair.parentFd(), {}), coffin::CoffinException);
 }
 
 /**
@@ -160,9 +180,9 @@ TEST(FdPasserTest, unit_FdPasser_SendEmptyThrows) {
  * @brief Verify that receiving zero file descriptors throws.
  */
 TEST(FdPasserTest, unit_FdPasser_RecvZeroThrows) {
-    coffin::fd::SocketPair const sp;
+    coffin::fd::SocketPair const pair;
 
-    EXPECT_THROW((void)coffin::fd::FdPasser::recvFds({.socket_fd = sp.childFd(), .expected_count = 0}),
+    EXPECT_THROW((void)coffin::fd::FdPasser::recvFds({.socket_fd = pair.childFd(), .expected_count = 0}),
                  coffin::CoffinException);
 }
 
@@ -180,16 +200,16 @@ TEST(FdPasserTest, unit_FdPasser_MaxFds) {
  * @brief Verify that the socket pair supports bidirectional communication.
  */
 TEST(FdPasserTest, unit_FdPasser_SocketPairCommunication) {
-    coffin::fd::SocketPair const sp;
+    coffin::fd::SocketPair const pair;
 
     // Write from parent side.
-    const char* msg = "test";
-    EXPECT_EQ(::write(sp.parentFd(), msg, 4), 4);
+    const std::string msg = "test";
+    EXPECT_EQ(::write(pair.parentFd(), msg.data(), msg.size()), msg.size());
 
     // Read from child side.
-    char buf[8] = {};
-    EXPECT_EQ(::read(sp.childFd(), buf, sizeof(buf)), 4);
-    EXPECT_EQ(std::string(buf, 4), "test");
+    std::array<char, kReadSize> buf{};
+    EXPECT_EQ(::read(pair.childFd(), buf.data(), buf.size()), msg.size());
+    EXPECT_EQ(std::string(buf.data()), msg);
 }
 
 /**

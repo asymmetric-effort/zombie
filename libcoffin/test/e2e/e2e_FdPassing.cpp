@@ -11,18 +11,55 @@
 
 #include <cerrno>
 #include <cstdio>
-#include <stdio.h>
-#include <stdlib.h>
 #ifdef __linux__
 
 #include "coffin/coffin.h"
 #include "coffin/fd/FdPasser.h"
 
-#include <cstring>
 #include <gtest/gtest.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <fcntl.h>
+#include <numeric>
 #include <string>
+#include <sys/mman.h>
+#include <system_error>
 #include <unistd.h>
 #include <vector>
+
+namespace {
+
+/// @brief Size in bytes of the buffer for a read, more than each test sends.
+constexpr std::size_t kReadSize = 64;
+
+/// @brief Size in bytes of the pattern to send, not more than PIPE_BUF.
+constexpr std::size_t kPatternSize = 1024;
+
+/**
+ * @name PipeEnds
+ * @brief The two ends of a pipe.
+ */
+struct PipeEnds {
+    int writer;  ///< The descriptor to write to.
+    int reader;  ///< The descriptor to read from.
+};
+
+/**
+ * @name passByte
+ * @brief Send one byte through a pipe.
+ * @param ends The ends of the pipe.
+ * @param value The byte to send.
+ * @return The byte that arrived, or 0 if none arrived.
+ */
+char passByte(const PipeEnds& ends, char value) {
+    char arrived = 0;
+    const bool passed = ::write(ends.writer, &value, 1) == 1 && ::read(ends.reader, &arrived, 1) == 1;
+    return passed ? arrived : '\0';
+}
+
+}  // namespace
 
 /**
  * @name E2eFdPassingTest
@@ -37,18 +74,17 @@ class E2eFdPassingTest : public ::testing::Test {};
 TEST_F(E2eFdPassingTest, e2e_FdPassing_CreateSocketPairAndSendFd) {
     coffin::fd::SocketPair const transport;
 
-    // Create a temp file to get an FD.
-    char tmpfile[] = "/tmp/coffin_e2e_fd_XXXXXX";
-    int const fd = ::mkstemp(tmpfile);
-    ASSERT_GE(fd, 0) << "mkstemp failed: " << std::strerror(errno);
+    // Create a file in memory to get an FD.
+    int const descriptor = ::memfd_create("coffin-e2e", MFD_CLOEXEC);
+    ASSERT_GE(descriptor, 0) << "memfd_create failed: " << std::system_category().message(errno);
 
     // Write data through the original FD.
-    const char* msg = "fd-passing-test-data";
-    ASSERT_EQ(::write(fd, msg, std::strlen(msg)), static_cast<ssize_t>(std::strlen(msg)));
-    ASSERT_EQ(::lseek(fd, 0, SEEK_SET), 0);
+    const std::string msg = "fd-passing-test-data";
+    ASSERT_EQ(::write(descriptor, msg.data(), msg.size()), msg.size());
+    ASSERT_EQ(::lseek(descriptor, 0, SEEK_SET), 0);
 
     // Send the FD.
-    coffin::fd::FdPasser::sendFds(transport.parentFd(), {fd});
+    coffin::fd::FdPasser::sendFds(transport.parentFd(), {descriptor});
 
     // Receive the FD.
     auto received = coffin::fd::FdPasser::recvFds({.socket_fd = transport.childFd(), .expected_count = 1});
@@ -56,14 +92,12 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_CreateSocketPairAndSendFd) {
     EXPECT_GE(received[0], 0);
 
     // Read through the received FD.
-    char buf[64] = {};
-    ssize_t const nread = ::read(received[0], buf, sizeof(buf));
-    EXPECT_EQ(nread, static_cast<ssize_t>(std::strlen(msg)));
-    EXPECT_EQ(std::string(buf, nread), msg);
+    std::array<char, kReadSize> buf{};
+    EXPECT_EQ(::read(received[0], buf.data(), buf.size()), msg.size());
+    EXPECT_EQ(std::string(buf.data()), msg);
 
-    ::close(fd);
+    ::close(descriptor);
     ::close(received[0]);
-    ::unlink(tmpfile);
 }
 
 /**
@@ -74,8 +108,8 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_WriteAndReadThroughReceivedFd) {
     coffin::fd::SocketPair const transport;
 
     // Create a pipe.
-    int pipe_fds[2];
-    ASSERT_EQ(::pipe(pipe_fds), 0);
+    std::array<int, 2> pipe_fds{};
+    ASSERT_EQ(::pipe2(pipe_fds.data(), O_CLOEXEC), 0);
 
     // Send the write end.
     coffin::fd::FdPasser::sendFds(transport.parentFd(), {pipe_fds[1]});
@@ -85,14 +119,13 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_WriteAndReadThroughReceivedFd) {
     ASSERT_EQ(received.size(), 1U);
 
     // Write through the received FD.
-    const char* data = "hello-from-received-fd";
-    EXPECT_EQ(::write(received[0], data, std::strlen(data)), static_cast<ssize_t>(std::strlen(data)));
+    const std::string data = "hello-from-received-fd";
+    EXPECT_EQ(::write(received[0], data.data(), data.size()), data.size());
 
     // Read from the original read end.
-    char buf[64] = {};
-    ssize_t const nread = ::read(pipe_fds[0], buf, sizeof(buf));
-    EXPECT_EQ(nread, static_cast<ssize_t>(std::strlen(data)));
-    EXPECT_EQ(std::string(buf, nread), data);
+    std::array<char, kReadSize> buf{};
+    EXPECT_EQ(::read(pipe_fds[0], buf.data(), buf.size()), data.size());
+    EXPECT_EQ(std::string(buf.data()), data);
 
     ::close(pipe_fds[0]);
     ::close(pipe_fds[1]);
@@ -106,28 +139,21 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_WriteAndReadThroughReceivedFd) {
 TEST_F(E2eFdPassingTest, e2e_FdPassing_DataIntegrity) {
     coffin::fd::SocketPair const transport;
 
-    int pipe_fds[2];
-    ASSERT_EQ(::pipe(pipe_fds), 0);
+    std::array<int, 2> pipe_fds{};
+    ASSERT_EQ(::pipe2(pipe_fds.data(), O_CLOEXEC), 0);
 
     coffin::fd::FdPasser::sendFds(transport.parentFd(), {pipe_fds[1]});
     auto received = coffin::fd::FdPasser::recvFds({.socket_fd = transport.childFd(), .expected_count = 1});
     ASSERT_EQ(received.size(), 1U);
 
-    // Write a known pattern.
-    std::vector<char> pattern(1024);
-    for (int i = 0; i < 1024; ++i) {
-        pattern[i] = static_cast<char>(i % 256);
-    }
-    EXPECT_EQ(::write(received[0], pattern.data(), pattern.size()), static_cast<ssize_t>(pattern.size()));
+    // Write each value of a byte, and more bytes than one small read returns.
+    std::vector<std::uint8_t> pattern(kPatternSize);
+    std::ranges::iota(pattern, std::uint8_t{0});
+    EXPECT_EQ(::write(received[0], pattern.data(), pattern.size()), pattern.size());
 
-    // Read and verify.
-    std::vector<char> readback(1024);
-    ssize_t total = 0;
-    while (total < 1024) {
-        ssize_t const n = ::read(pipe_fds[0], readback.data() + total, 1024 - total);
-        ASSERT_GT(n, 0);
-        total += n;
-    }
+    // A write to a pipe of at most PIPE_BUF bytes is atomic, so one read gets all.
+    std::vector<std::uint8_t> readback(kPatternSize);
+    EXPECT_EQ(::read(pipe_fds[0], readback.data(), readback.size()), pattern.size());
     EXPECT_EQ(pattern, readback);
 
     ::close(pipe_fds[0]);
@@ -142,39 +168,28 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_DataIntegrity) {
 TEST_F(E2eFdPassingTest, e2e_FdPassing_MultipleFdsAtOnce) {
     coffin::fd::SocketPair const transport;
 
-    int pipe1[2];
-    int pipe2[2];
-    int pipe3[2];
-    ASSERT_EQ(::pipe(pipe1), 0);
-    ASSERT_EQ(::pipe(pipe2), 0);
-    ASSERT_EQ(::pipe(pipe3), 0);
-
-    // Send all three write ends.
-    coffin::fd::FdPasser::sendFds(transport.parentFd(), {pipe1[1], pipe2[1], pipe3[1]});
-
-    // Receive all three.
-    auto received = coffin::fd::FdPasser::recvFds({.socket_fd = transport.childFd(), .expected_count = 3});
-    ASSERT_EQ(received.size(), 3U);
-
-    // Verify each received FD works.
-    EXPECT_EQ(::write(received[0], "a", 1), 1);
-    EXPECT_EQ(::write(received[1], "b", 1), 1);
-    EXPECT_EQ(::write(received[2], "c", 1), 1);
-
-    char buf[2] = {};
-    EXPECT_EQ(::read(pipe1[0], buf, 1), 1);
-    EXPECT_EQ(buf[0], 'a');
-    EXPECT_EQ(::read(pipe2[0], buf, 1), 1);
-    EXPECT_EQ(buf[0], 'b');
-    EXPECT_EQ(::read(pipe3[0], buf, 1), 1);
-    EXPECT_EQ(buf[0], 'c');
-
-    for (auto fd : {pipe1[0], pipe1[1], pipe2[0], pipe2[1], pipe3[0], pipe3[1]}) {
-        ::close(fd);
+    std::array<std::array<int, 2>, 3> pipes{};
+    std::vector<int> write_ends;
+    for (auto& ends : pipes) {
+        ASSERT_EQ(::pipe2(ends.data(), O_CLOEXEC), 0);
+        write_ends.push_back(ends.back());
     }
-    for (auto fd : received) {
-        ::close(fd);
+
+    coffin::fd::FdPasser::sendFds(transport.parentFd(), write_ends);
+    auto received = coffin::fd::FdPasser::recvFds({.socket_fd = transport.childFd(), .expected_count = pipes.size()});
+    ASSERT_EQ(received.size(), pipes.size());
+
+    // Each descriptor must arrive in its position: send a different byte
+    // through each one, and read it from the pipe with the same position.
+    std::string arrived;
+    for (std::size_t index = 0; index < pipes.size(); ++index) {
+        arrived +=
+            passByte({.writer = received[index], .reader = pipes.at(index).front()}, static_cast<char>('a' + index));
+        ::close(received[index]);
+        ::close(pipes.at(index).front());
+        ::close(pipes.at(index).back());
     }
+    EXPECT_EQ(arrived, "abc");
 }
 
 /**
@@ -185,8 +200,8 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_PassStdin) {
     coffin::fd::SocketPair const transport;
 
     // Create a pipe to simulate stdin.
-    int pipe_fds[2];
-    ASSERT_EQ(::pipe(pipe_fds), 0);
+    std::array<int, 2> pipe_fds{};
+    ASSERT_EQ(::pipe2(pipe_fds.data(), O_CLOEXEC), 0);
 
     // Send the read end (simulating stdin).
     coffin::fd::FdPasser::sendFds(transport.parentFd(), {pipe_fds[0]});
@@ -195,13 +210,12 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_PassStdin) {
     ASSERT_EQ(received.size(), 1U);
 
     // Write to the write end, read from the received "stdin".
-    const char* input = "stdin-data";
-    EXPECT_EQ(::write(pipe_fds[1], input, std::strlen(input)), static_cast<ssize_t>(std::strlen(input)));
+    const std::string input = "stdin-data";
+    EXPECT_EQ(::write(pipe_fds[1], input.data(), input.size()), input.size());
 
-    char buf[64] = {};
-    ssize_t const nread = ::read(received[0], buf, sizeof(buf));
-    EXPECT_EQ(nread, static_cast<ssize_t>(std::strlen(input)));
-    EXPECT_EQ(std::string(buf, nread), input);
+    std::array<char, kReadSize> buf{};
+    EXPECT_EQ(::read(received[0], buf.data(), buf.size()), input.size());
+    EXPECT_EQ(std::string(buf.data()), input);
 
     ::close(pipe_fds[0]);
     ::close(pipe_fds[1]);
@@ -215,24 +229,24 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_PassStdin) {
 TEST_F(E2eFdPassingTest, e2e_FdPassing_CInterfaceSendRecv) {
     coffin::fd::SocketPair const transport;
 
-    int pipe_fds[2];
-    ASSERT_EQ(::pipe(pipe_fds), 0);
+    std::array<int, 2> pipe_fds{};
+    ASSERT_EQ(::pipe2(pipe_fds.data(), O_CLOEXEC), 0);
 
     // Send via C interface.
     int const send_fd = pipe_fds[1];
-    int rc = coffin_send_fd(transport.parentFd(), &send_fd, 1);
-    ASSERT_EQ(rc, COFFIN_OK);
+    int code = coffin_send_fd(transport.parentFd(), &send_fd, 1);
+    ASSERT_EQ(code, COFFIN_OK);
 
     // Receive via C interface.
     int recv_fd = -1;
-    rc = coffin_recv_fd(transport.childFd(), &recv_fd, 1);
-    ASSERT_EQ(rc, COFFIN_OK);
+    code = coffin_recv_fd(transport.childFd(), &recv_fd, 1);
+    ASSERT_EQ(code, COFFIN_OK);
     EXPECT_GE(recv_fd, 0);
 
     // Verify the received FD is functional.
     EXPECT_EQ(::write(recv_fd, "x", 1), 1);
-    char buf[2] = {};
-    EXPECT_EQ(::read(pipe_fds[0], buf, 1), 1);
+    std::array<char, 2> buf{};
+    EXPECT_EQ(::read(pipe_fds[0], buf.data(), 1), 1);
     EXPECT_EQ(buf[0], 'x');
 
     ::close(pipe_fds[0]);

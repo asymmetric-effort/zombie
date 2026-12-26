@@ -15,25 +15,27 @@
 #include "coffin/common/exceptions/CoffinException.h"
 #include "coffin/container/Container.h"
 #include "coffin/oci/Bundle.h"
+#include "coffin/test/ChildProcess.h"
 
+#include <gtest/gtest.h>
+
+#include <array>
 #include <csignal>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
-#include <signal.h>
-#include <stdlib.h>
 #include <string>
-#include <time.h>
 #include <utility>
 #include <vector>
 
 #ifdef __linux__
 #include <cerrno>
-#include <sys/wait.h>
-#include <unistd.h>
 #endif
 
 namespace {
+
+/// @brief Size in bytes of the buffer for the state of a container.
+constexpr std::size_t kStateSize = 256;
 
 /**
  * @name TempBundleDir
@@ -75,17 +77,17 @@ protected:
      * @brief Clean up containers.
      */
     void TearDown() override {
-        for (const auto& id : created_ids_) {
-            coffin_delete(id.c_str(), 1);
+        for (const auto& container_id : created_ids_) {
+            coffin_delete(container_id.c_str(), 1);
         }
     }
 
     /**
      * @name trackContainer
      * @brief Track a container for cleanup.
-     * @param id Container ID.
+     * @param container_id Container ID.
      */
-    void trackContainer(const std::string& id) { created_ids_.push_back(id); }
+    void trackContainer(const std::string& container_id) { created_ids_.push_back(container_id); }
 
 private:
     std::vector<std::string> created_ids_;
@@ -184,14 +186,14 @@ TEST_F(E2eExitCodeTest, e2e_ExitCode_CInterfaceExitCodeViaLifecycle) {
     ASSERT_EQ(coffin_create("exit-cif-1", dir.path().c_str()), COFFIN_OK);
     ASSERT_EQ(coffin_start("exit-cif-1"), COFFIN_OK);
 
-    char buf[256] = {};
-    ASSERT_EQ(coffin_state("exit-cif-1", buf, sizeof(buf)), COFFIN_OK);
-    EXPECT_STREQ(buf, "running");
+    std::array<char, kStateSize> buf{};
+    ASSERT_EQ(coffin_state("exit-cif-1", buf.data(), buf.size()), COFFIN_OK);
+    EXPECT_STREQ(buf.data(), "running");
 
     ASSERT_EQ(coffin_kill("exit-cif-1", SIGTERM), COFFIN_OK);
 
-    ASSERT_EQ(coffin_state("exit-cif-1", buf, sizeof(buf)), COFFIN_OK);
-    EXPECT_STREQ(buf, "stopped");
+    ASSERT_EQ(coffin_state("exit-cif-1", buf.data(), buf.size()), COFFIN_OK);
+    EXPECT_STREQ(buf.data(), "stopped");
 }
 
 /**
@@ -214,31 +216,9 @@ TEST_F(E2eExitCodeTest, e2e_ExitCode_PidIsZeroBeforeStart) {
  * @brief Verify exit code capture in a child process simulation.
  */
 TEST_F(E2eExitCodeTest, e2e_ExitCode_ChildProcessExitCode) {
-    // Test that we can capture exit codes from forked processes.
-    // This simulates what a real container would do.
-
-    auto testExitCode = [](int expected_code) -> bool {
-        pid_t const pid = ::fork();
-        if (pid < 0) {
-            return false;
-        }
-        if (pid == 0) {
-            ::_exit(expected_code);
-        }
-        int status = 0;
-        if (::waitpid(pid, &status, 0) != pid) {
-            return false;
-        }
-        if (!WIFEXITED(status)) {
-            return false;
-        }
-        return WEXITSTATUS(status) == expected_code;
-    };
-
-    EXPECT_TRUE(testExitCode(0)) << "Exit code 0 not captured correctly";
-    EXPECT_TRUE(testExitCode(42)) << "Exit code 42 not captured correctly";
-    EXPECT_TRUE(testExitCode(1)) << "Exit code 1 not captured correctly";
-    EXPECT_TRUE(testExitCode(255)) << "Exit code 255 not captured correctly";
+    for (const int code : {0, 1, 42, 255}) {
+        EXPECT_EQ(coffin::test::runInChild([code] { return code; }), code);
+    }
 }
 
 #endif  // __linux__

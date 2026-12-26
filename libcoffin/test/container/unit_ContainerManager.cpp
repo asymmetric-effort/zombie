@@ -6,10 +6,12 @@
 #include "coffin/common/exceptions/CoffinException.h"
 #include "coffin/container/ContainerManager.h"
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
+#include <csignal>
 #include <filesystem>
 #include <fstream>
-#include <gtest/gtest.h>
 #include <string>
 
 namespace {
@@ -119,7 +121,7 @@ TEST(ContainerManagerTest, unit_ContainerManager_DeleteStopped) {
     coffin::container::ContainerManager mgr;
 
     mgr.run("c6", dir.pathString());
-    mgr.kill("c6", 9);
+    mgr.kill("c6", SIGKILL);
     mgr.remove("c6", false);
 
     EXPECT_TRUE(mgr.list().empty());
@@ -202,7 +204,7 @@ TEST(ContainerManagerTest, unit_ContainerManager_KillPlaceholder) {
     coffin::container::ContainerManager mgr;
 
     mgr.run("c11", dir.pathString());
-    mgr.kill("c11", 15);
+    mgr.kill("c11", SIGTERM);
     EXPECT_EQ(mgr.state("c11"), "stopped");
 }
 
