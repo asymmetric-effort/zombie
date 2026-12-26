@@ -5,6 +5,9 @@
 
 #include "coffin/common/exceptions/CoffinException.h"
 
+#include <stdexcept>
+#include <string>
+
 namespace coffin {
 
 /**
@@ -12,7 +15,6 @@ namespace coffin {
  * @brief Construct a CoffinException with the given message.
  * @param message Description of the error.
  */
-CoffinException::CoffinException(const std::string& message)
-    : std::runtime_error(message) {}
+CoffinException::CoffinException(const std::string& message) : std::runtime_error(message) {}
 
-} // namespace coffin
+}  // namespace coffin

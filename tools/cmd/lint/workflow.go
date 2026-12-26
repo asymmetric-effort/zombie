@@ -1,68 +1,52 @@
 package lint
 
 import (
-	"os"
-	"path/filepath"
+	"io"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/rhysd/actionlint"
 )
 
-// checkWorkflows validates GitHub Actions workflow YAML files.
+// checkWorkflows validates GitHub workflow files. The YAML checker checks
+// them too.
 func checkWorkflows(root string, files []string) []Failure {
-	var wfFiles []string
+	var workflows []string
 	for _, f := range files {
-		if strings.HasPrefix(f, filepath.Join(".github", "workflows")) &&
-			hasExtension(f, ".yaml", ".yml") {
-			wfFiles = append(wfFiles, f)
+		if strings.HasPrefix(f, ".github/workflows/") {
+			workflows = append(workflows, f)
 		}
 	}
-	if len(wfFiles) == 0 {
-		return nil
-	}
-
-	var failures []Failure
-	for _, f := range wfFiles {
-		failures = append(failures, validateWorkflow(root, f)...)
-	}
-	return failures
+	return checkEach(root, workflows, validateWorkflow, ".yaml", ".yml")
 }
 
-// validateWorkflow checks a GitHub Actions workflow file for required keys.
+// validateWorkflow checks a workflow file with actionlint: its keys and their
+// types, expressions, job dependencies, runners and events. The options leave
+// out shellcheck and pyflakes, which would start other programs.
 func validateWorkflow(root, rel string) []Failure {
-	data, err := os.ReadFile(filepath.Join(root, rel))
+	data, failures := readText(root, rel)
+	if failures != nil {
+		return failures
+	}
+
+	linter, err := actionlint.NewLinter(io.Discard, &actionlint.LinterOptions{})
 	if err != nil {
-		return []Failure{{File: rel, Message: "cannot read file: " + err.Error()}}
+		return []Failure{fileFailure(rel, "actionlint: "+err.Error())}
+	}
+	problems, err := linter.Lint(rel, data, nil)
+	if err != nil {
+		return []Failure{fileFailure(rel, "actionlint: "+err.Error())}
+	}
+	for _, problem := range problems {
+		failures = append(failures, Failure{
+			File:    rel,
+			Line:    max(problem.Line, 1),
+			Message: "workflow: " + problem.Message,
+		})
 	}
 
-	if !utf8.Valid(data) {
-		return []Failure{{File: rel, Message: "file is not valid UTF-8"}}
+	if workflow, _ := actionlint.Parse(data); workflow != nil && workflow.Name == nil {
+		failures = append(failures, fileFailure(rel, "workflow has no name"))
 	}
-
-	content := string(data)
-	var failures []Failure
-
-	// Run generic YAML checks.
-	failures = append(failures, validateYAML(root, rel)...)
-
-	// Workflow-specific checks: must have 'name:', 'on:', and 'jobs:' keys.
-	requiredKeys := []string{"name:", "on:", "jobs:"}
-	for _, key := range requiredKeys {
-		found := false
-		for _, line := range strings.Split(content, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, key) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			failures = append(failures, Failure{
-				File:    rel,
-				Message: "workflow missing required key: " + strings.TrimSuffix(key, ":"),
-			})
-		}
-	}
-
 	return failures
 }
 

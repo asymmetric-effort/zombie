@@ -26,6 +26,9 @@ if(LIBCOFFIN_TESTS)
 
     target_compile_options(coffin_tests PRIVATE ${LIBCOFFIN_WARNINGS})
 
+    # The tests share the helpers in test/support, with their headers here.
+    target_include_directories(coffin_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test/include")
+
     target_link_libraries(coffin_tests
         PRIVATE
             coffin

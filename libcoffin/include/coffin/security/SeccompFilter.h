@@ -11,9 +11,8 @@
 #ifdef __linux__
 
 #include <cstdint>
-#include <vector>
-
 #include <linux/filter.h>
+#include <vector>
 
 namespace coffin::security {
 
@@ -39,17 +38,6 @@ public:
      * The default list includes all syscalls needed by a Go runtime.
      */
     SeccompFilter();
-
-    /**
-     * @name ~SeccompFilter
-     * @brief Default destructor.
-     */
-    ~SeccompFilter() = default;
-
-    SeccompFilter(const SeccompFilter&) = default;
-    SeccompFilter& operator=(const SeccompFilter&) = default;
-    SeccompFilter(SeccompFilter&&) = default;
-    SeccompFilter& operator=(SeccompFilter&&) = default;
 
     /**
      * @name buildProgram
@@ -84,10 +72,12 @@ public:
     [[nodiscard]] std::size_t instructionCount() const;
 
 private:
-    std::vector<std::uint32_t> allowed_syscalls_; ///< Sorted list of allowed syscall numbers.
+    /// @name allowed_syscalls_
+    /// @brief Sorted list of allowed syscall numbers.
+    std::vector<std::uint32_t> allowed_syscalls_;
 };
 
-} // namespace coffin::security
+}  // namespace coffin::security
 
-#endif // __linux__
-#endif // COFFIN_SECURITY_SECCOMPFILTER_H
+#endif  // __linux__
+#endif  // COFFIN_SECURITY_SECCOMPFILTER_H

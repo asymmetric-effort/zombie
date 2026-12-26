@@ -3,6 +3,7 @@ package lint
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -166,5 +167,17 @@ func TestValidatePEMNotUTF8(t *testing.T) {
 	}
 	if failures[0].Message != "file is not valid UTF-8" {
 		t.Errorf("message = %q", failures[0].Message)
+	}
+}
+
+// TestDirectoryPrefixOrder verifies that no directory comes after its parent,
+// because the parent would then hide it.
+func TestDirectoryPrefixOrder(t *testing.T) {
+	for i, parent := range knownDirectoryPrefixes {
+		for _, later := range knownDirectoryPrefixes[i+1:] {
+			if strings.HasPrefix(later.prefix, parent.prefix) {
+				t.Errorf("%s hides %s", parent.prefix, later.prefix)
+			}
+		}
 	}
 }

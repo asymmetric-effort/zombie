@@ -2,32 +2,33 @@ package lint
 
 import (
 	"encoding/pem"
-	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 )
 
 // knownExtensions maps file extensions to a human-readable category.
 // Every file in the repo must match one of these (or a base-name rule)
 // or the lint will fail.
 var knownExtensions = map[string]string{
-	".go":    "go",
-	".mod":   "go-mod",
-	".sum":   "go-sum",
-	".proto": "protobuf",
-	".md":    "markdown",
-	".json":  "json",
-	".yaml":  "yaml",
-	".yml":   "yaml",
-	".txt":   "plaintext",
-	".h":     "cpp",
-	".hpp":   "cpp",
-	".cpp":   "cpp",
-	".cc":    "cpp",
-	".cxx":   "cpp",
-	".cmake": "cmake",
-	".pem":   "certificate",
+	".go":           "go",
+	".mod":          "go-mod",
+	".sum":          "go-sum",
+	".proto":        "protobuf",
+	".md":           "markdown",
+	".json":         "json",
+	".yaml":         "yaml",
+	".yml":          "yaml",
+	".txt":          "plaintext",
+	".clang-format": "yaml",
+	".clang-tidy":   "yaml",
+	".cppcheck":     "plaintext",
+	".h":            "cpp",
+	".hpp":          "cpp",
+	".cpp":          "cpp",
+	".cc":           "cpp",
+	".cxx":          "cpp",
+	".cmake":        "cmake",
+	".pem":          "certificate",
 }
 
 // knownBasenames maps exact file base names to a category.
@@ -40,11 +41,14 @@ var knownBasenames = map[string]string{
 	"go.sum":         "go-sum",
 }
 
-// knownDirectoryPrefixes maps directory prefixes to categories,
-// allowing files in certain directories to be recognized.
-var knownDirectoryPrefixes = map[string]string{
-	".github/workflows/": "workflow",
-	".github/":           "github",
+// knownDirectoryPrefixes gives a category to the files in certain directories.
+// The first match applies, so a directory comes before its parent.
+var knownDirectoryPrefixes = []struct {
+	prefix   string
+	category string
+}{
+	{".github/workflows/", "workflow"},
+	{".github/", "github"},
 }
 
 // fileCategory returns the lint category for a file, or "" if it is unknown.
@@ -57,9 +61,9 @@ func fileCategory(rel string) string {
 	}
 
 	// Check directory-based rules.
-	for prefix, cat := range knownDirectoryPrefixes {
-		if strings.HasPrefix(rel, prefix) {
-			return cat
+	for _, directory := range knownDirectoryPrefixes {
+		if strings.HasPrefix(rel, directory.prefix) {
+			return directory.category
 		}
 	}
 
@@ -78,10 +82,7 @@ func checkFiletypes(root string, files []string) []Failure {
 	var failures []Failure
 	for _, f := range files {
 		if fileCategory(f) == "" {
-			failures = append(failures, Failure{
-				File:    f,
-				Message: "unknown file type: no linter registered",
-			})
+			failures = append(failures, fileFailure(f, "unknown file type: no linter registered"))
 		}
 	}
 	return failures
@@ -109,16 +110,13 @@ func checkCertificates(root string, files []string) []Failure {
 // validatePEM checks that a file is valid UTF-8 and contains at least one
 // PEM block.
 func validatePEM(root, rel string) []Failure {
-	data, err := os.ReadFile(filepath.Join(root, rel))
-	if err != nil {
-		return []Failure{{File: rel, Message: "cannot read file: " + err.Error()}}
-	}
-	if !utf8.Valid(data) {
-		return []Failure{{File: rel, Message: "file is not valid UTF-8"}}
+	data, failures := readText(root, rel)
+	if failures != nil {
+		return failures
 	}
 	block, _ := pem.Decode(data)
 	if block == nil {
-		return []Failure{{File: rel, Message: "no valid PEM block found"}}
+		return []Failure{fileFailure(rel, "no valid PEM block found")}
 	}
 	return nil
 }

@@ -26,23 +26,6 @@ namespace coffin::security {
 class Capabilities {
 public:
     /**
-     * @name Capabilities
-     * @brief Default constructor.
-     */
-    Capabilities() = default;
-
-    /**
-     * @name ~Capabilities
-     * @brief Default destructor.
-     */
-    ~Capabilities() = default;
-
-    Capabilities(const Capabilities&) = default;
-    Capabilities& operator=(const Capabilities&) = default;
-    Capabilities(Capabilities&&) = default;
-    Capabilities& operator=(Capabilities&&) = default;
-
-    /**
      * @name dropAll
      * @brief Drop all capabilities from the bounding set.
      *
@@ -54,7 +37,7 @@ public:
      * @return True if all capabilities were dropped (or were already absent),
      *         false if a critical error occurred.
      */
-    bool dropAll();
+    static bool dropAll();
 
     /**
      * @name setNoNewPrivs
@@ -65,7 +48,7 @@ public:
      *
      * @return True on success, false on failure.
      */
-    bool setNoNewPrivs();
+    static bool setNoNewPrivs();
 
     /**
      * @name apply
@@ -75,7 +58,7 @@ public:
      *
      * @throws coffin::CoffinException if either operation fails critically.
      */
-    void apply();
+    static void apply();
 
     /**
      * @name isNoNewPrivsSet
@@ -92,7 +75,7 @@ public:
     [[nodiscard]] static int lastCapability();
 };
 
-} // namespace coffin::security
+}  // namespace coffin::security
 
-#endif // __linux__
-#endif // COFFIN_SECURITY_CAPABILITIES_H
+#endif  // __linux__
+#endif  // COFFIN_SECURITY_CAPABILITIES_H

@@ -8,40 +8,40 @@
 #ifdef __linux__
 
 #include "coffin/ns/FileDescriptor.h"
+
 #include <unistd.h>
-#include <utility>
 
 namespace coffin::ns {
 
 /**
  * @name FileDescriptor
- * @brief Construct from a raw file descriptor.
- * @param fd The raw file descriptor to own.
+ * @brief Construct an empty wrapper.
  */
-FileDescriptor::FileDescriptor(int fd) noexcept
-    : fd_(fd) {}
+FileDescriptor::FileDescriptor() = default;
+
+/**
+ * @name FileDescriptor
+ * @brief Construct from a raw file descriptor.
+ * @param descriptor The raw file descriptor to own.
+ */
+FileDescriptor::FileDescriptor(int descriptor) noexcept : fd_(descriptor) {}
 
 /**
  * @name ~FileDescriptor
  * @brief Close the owned file descriptor if valid.
  */
-FileDescriptor::~FileDescriptor() {
-    close();
-}
+FileDescriptor::~FileDescriptor() { close(); }
 
 /**
  * @name FileDescriptor
  * @brief Move constructor. Transfers ownership of the file descriptor.
  * @param other The source FileDescriptor to move from.
  */
-FileDescriptor::FileDescriptor(FileDescriptor&& other) noexcept
-    : fd_(other.fd_) {
-    other.fd_ = -1;
-}
+FileDescriptor::FileDescriptor(FileDescriptor&& other) noexcept : fd_(other.fd_) { other.fd_ = -1; }
 
 /**
  * @name operator=
- * @brief Move assignment. Closes any currently owned fd and takes ownership.
+ * @brief Move assignment. Closes any currently owned descriptor and takes ownership.
  * @param other The source FileDescriptor to move from.
  * @return Reference to this.
  */
@@ -59,18 +59,14 @@ FileDescriptor& FileDescriptor::operator=(FileDescriptor&& other) noexcept {
  * @brief Return the raw file descriptor value.
  * @return The raw file descriptor, or -1 if empty.
  */
-int FileDescriptor::get() const noexcept {
-    return fd_;
-}
+int FileDescriptor::get() const noexcept { return fd_; }
 
 /**
  * @name valid
  * @brief Check whether this wrapper holds a valid file descriptor.
  * @return True if the file descriptor is >= 0.
  */
-bool FileDescriptor::valid() const noexcept {
-    return fd_ >= 0;
-}
+bool FileDescriptor::valid() const noexcept { return fd_ >= 0; }
 
 /**
  * @name release
@@ -78,9 +74,9 @@ bool FileDescriptor::valid() const noexcept {
  * @return The raw file descriptor.
  */
 int FileDescriptor::release() noexcept {
-    int fd = fd_;
+    int const descriptor = fd_;
     fd_ = -1;
-    return fd;
+    return descriptor;
 }
 
 /**
@@ -94,6 +90,6 @@ void FileDescriptor::close() noexcept {
     }
 }
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
+#endif  // __linux__

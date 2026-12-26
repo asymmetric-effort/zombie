@@ -5,13 +5,13 @@
  * @brief PID namespace isolation for containers.
  */
 
+#include <string>
 #ifdef __linux__
 
+#include "coffin/common/exceptions/SystemException.h"
 #include "coffin/ns/PidNamespace.h"
-#include "coffin/common/exceptions/CoffinException.h"
 
 #include <cerrno>
-#include <cstring>
 #include <sched.h>
 
 namespace coffin::ns {
@@ -23,8 +23,7 @@ namespace coffin::ns {
  */
 void PidNamespace::setup() {
     if (::unshare(CLONE_NEWPID) != 0) {
-        throw CoffinException("unshare(CLONE_NEWPID) failed: "
-                            + std::string(std::strerror(errno)));
+        throw SystemException("unshare(CLONE_NEWPID) failed", errno);
     }
     is_set_up_ = true;
 }
@@ -34,10 +33,8 @@ void PidNamespace::setup() {
  * @brief Check whether setup() has been successfully called.
  * @return True if the PID namespace has been set up.
  */
-bool PidNamespace::isSetUp() const noexcept {
-    return is_set_up_;
-}
+bool PidNamespace::isSetUp() const noexcept { return is_set_up_; }
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
+#endif  // __linux__

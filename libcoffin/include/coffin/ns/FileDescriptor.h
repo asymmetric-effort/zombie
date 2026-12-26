@@ -23,10 +23,16 @@ class FileDescriptor {
 public:
     /**
      * @name FileDescriptor
-     * @brief Construct from a raw file descriptor.
-     * @param fd The raw file descriptor to own. Pass -1 for an empty wrapper.
+     * @brief Construct an empty wrapper.
      */
-    explicit FileDescriptor(int fd = -1) noexcept;
+    FileDescriptor();
+
+    /**
+     * @name FileDescriptor
+     * @brief Construct from a raw file descriptor.
+     * @param descriptor The raw file descriptor to own.
+     */
+    explicit FileDescriptor(int descriptor) noexcept;
 
     /**
      * @name ~FileDescriptor
@@ -34,7 +40,12 @@ public:
      */
     ~FileDescriptor();
 
+    /// @name FileDescriptor
+    /// @brief Not copyable, because it owns its descriptor.
     FileDescriptor(const FileDescriptor&) = delete;
+
+    /// @name operator=
+    /// @brief Not copyable, because it owns its descriptor.
     FileDescriptor& operator=(const FileDescriptor&) = delete;
 
     /**
@@ -46,7 +57,7 @@ public:
 
     /**
      * @name operator=
-     * @brief Move assignment. Closes any currently owned fd and takes ownership.
+     * @brief Move assignment. Closes any currently owned descriptor and takes ownership.
      * @param other The source FileDescriptor to move from.
      * @return Reference to this.
      */
@@ -80,10 +91,12 @@ public:
     void close() noexcept;
 
 private:
-    int fd_; ///< The owned file descriptor.
+    /// @name fd_
+    /// @brief The owned file descriptor.
+    int fd_ = -1;
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_FILEDESCRIPTOR_H
+#endif  // __linux__
+#endif  // COFFIN_NS_FILEDESCRIPTOR_H

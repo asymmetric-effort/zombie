@@ -22,23 +22,6 @@ namespace coffin::ns {
 class CgroupNamespace {
 public:
     /**
-     * @name CgroupNamespace
-     * @brief Default constructor.
-     */
-    CgroupNamespace() = default;
-
-    /**
-     * @name ~CgroupNamespace
-     * @brief Default destructor.
-     */
-    ~CgroupNamespace() = default;
-
-    CgroupNamespace(const CgroupNamespace&) = delete;
-    CgroupNamespace& operator=(const CgroupNamespace&) = delete;
-    CgroupNamespace(CgroupNamespace&&) = default;
-    CgroupNamespace& operator=(CgroupNamespace&&) = default;
-
-    /**
      * @name setup
      * @brief Create the cgroup namespace via unshare(CLONE_NEWCGROUP).
      * @throws coffin::CoffinException on failure.
@@ -53,10 +36,12 @@ public:
     [[nodiscard]] bool isSetUp() const noexcept;
 
 private:
-    bool is_set_up_ = false; ///< Whether setup() has been called.
+    /// @name is_set_up_
+    /// @brief Whether setup() has been called.
+    bool is_set_up_ = false;
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_CGROUPNAMESPACE_H
+#endif  // __linux__
+#endif  // COFFIN_NS_CGROUPNAMESPACE_H

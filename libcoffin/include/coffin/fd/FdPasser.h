@@ -10,7 +10,8 @@
 
 #ifdef __linux__
 
-#include <string>
+#include <array>
+#include <cstddef>
 #include <vector>
 
 namespace coffin::fd {
@@ -36,7 +37,12 @@ public:
      */
     ~SocketPair();
 
+    /// @name SocketPair
+    /// @brief Not copyable, because it owns its sockets.
     SocketPair(const SocketPair&) = delete;
+
+    /// @name operator=
+    /// @brief Not copyable, because it owns its sockets.
     SocketPair& operator=(const SocketPair&) = delete;
 
     /**
@@ -81,7 +87,22 @@ public:
     void closeChild();
 
 private:
-    int fds_[2] = {-1, -1}; ///< Socket pair file descriptors.
+    /// @name fds_
+    /// @brief Socket pair file descriptors.
+    std::array<int, 2> fds_{-1, -1};
+};
+
+/**
+ * @name FdReceiver
+ * @brief What FdPasser::recvFds() receives, and from where.
+ */
+struct FdReceiver {
+    /// @name socket_fd
+    /// @brief The Unix socket to read.
+    int socket_fd = -1;
+    /// @name expected_count
+    /// @brief The number of file descriptors to receive.
+    std::size_t expected_count = 0;
 };
 
 /**
@@ -95,23 +116,6 @@ private:
 class FdPasser {
 public:
     /**
-     * @name FdPasser
-     * @brief Default constructor.
-     */
-    FdPasser() = default;
-
-    /**
-     * @name ~FdPasser
-     * @brief Default destructor.
-     */
-    ~FdPasser() = default;
-
-    FdPasser(const FdPasser&) = delete;
-    FdPasser& operator=(const FdPasser&) = delete;
-    FdPasser(FdPasser&&) = default;
-    FdPasser& operator=(FdPasser&&) = default;
-
-    /**
      * @name sendFds
      * @brief Send one or more file descriptors over a Unix domain socket.
      * @param socket_fd The Unix domain socket to send over.
@@ -123,22 +127,21 @@ public:
     /**
      * @name recvFds
      * @brief Receive one or more file descriptors from a Unix domain socket.
-     * @param socket_fd The Unix domain socket to receive from.
-     * @param expected_count Expected number of file descriptors.
+     * @param receiver The socket and the number of descriptors to receive.
      * @return Vector of received file descriptors.
      * @throws coffin::CoffinException if recvmsg(2) fails or count mismatch.
      */
-    [[nodiscard]] static std::vector<int> recvFds(int socket_fd, int expected_count);
+    [[nodiscard]] static std::vector<int> recvFds(FdReceiver receiver);
 
     /**
      * @name maxFds
      * @brief Return the maximum number of file descriptors that can be passed at once.
      * @return Maximum number of file descriptors per message.
      */
-    [[nodiscard]] static int maxFds() noexcept;
+    [[nodiscard]] static std::size_t maxFds() noexcept;
 };
 
-} // namespace coffin::fd
+}  // namespace coffin::fd
 
-#endif // __linux__
-#endif // COFFIN_FD_FDPASSER_H
+#endif  // __linux__
+#endif  // COFFIN_FD_FDPASSER_H

@@ -138,7 +138,7 @@ func SetMemoryLimit(id []byte, bytes uint64) error {
 	cID := C.CString(string(id))
 	defer C.free(unsafe.Pointer(cID))
 
-	return convertError(C.coffin_set_memory_limit(cID, C.ulonglong(bytes)))
+	return convertError(C.coffin_set_memory_limit(cID, C.uint64_t(bytes)))
 }
 
 // SetCPULimit sets the cgroup v2 CPU bandwidth limit for a container.
@@ -146,7 +146,8 @@ func SetCPULimit(id []byte, quotaUsec uint64, periodUsec uint64) error {
 	cID := C.CString(string(id))
 	defer C.free(unsafe.Pointer(cID))
 
-	return convertError(C.coffin_set_cpu_limit(cID, C.ulonglong(quotaUsec), C.ulonglong(periodUsec)))
+	limit := C.struct_coffin_cpu_limit{quota_usec: C.uint64_t(quotaUsec), period_usec: C.uint64_t(periodUsec)}
+	return convertError(C.coffin_set_cpu_limit(cID, &limit))
 }
 
 // SendFd sends file descriptors over a Unix domain socket.

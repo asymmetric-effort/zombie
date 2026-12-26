@@ -21,9 +21,15 @@ namespace coffin::ns {
  * @brief Describes a bind mount from host to container.
  */
 struct BindMount {
-    std::filesystem::path source;   ///< Host path to bind.
-    std::filesystem::path target;   ///< Container-relative target path.
-    bool read_only;                 ///< Whether to mount read-only.
+    /// @name source
+    /// @brief Host path to bind.
+    std::filesystem::path source;
+    /// @name target
+    /// @brief Container-relative target path.
+    std::filesystem::path target;
+    /// @name read_only
+    /// @brief Whether to mount read-only.
+    bool read_only = false;
 };
 
 /**
@@ -49,21 +55,28 @@ public:
      */
     ~MountNamespace();
 
+    /// @name MountNamespace
+    /// @brief Not copyable, because it removes its mounts at the end.
     MountNamespace(const MountNamespace&) = delete;
+
+    /// @name operator=
+    /// @brief Not copyable, because it removes its mounts at the end.
     MountNamespace& operator=(const MountNamespace&) = delete;
-    MountNamespace(MountNamespace&&) = default;
-    MountNamespace& operator=(MountNamespace&&) = default;
+
+    /// @name MountNamespace
+    /// @brief Not movable, because nothing needs to move it.
+    MountNamespace(MountNamespace&&) = delete;
+
+    /// @name operator=
+    /// @brief Not movable, because nothing needs to move it.
+    MountNamespace& operator=(MountNamespace&&) = delete;
 
     /**
      * @name addBindMount
      * @brief Add a bind mount to be set up when setup() is called.
-     * @param source Host path.
-     * @param target Container-relative target path.
-     * @param read_only Whether to mount read-only.
+     * @param mount The bind mount.
      */
-    void addBindMount(const std::filesystem::path& source,
-                      const std::filesystem::path& target,
-                      bool read_only = false);
+    void addBindMount(BindMount mount);
 
     /**
      * @name setup
@@ -123,13 +136,21 @@ public:
     static void pivotRoot(const std::filesystem::path& new_root);
 
 private:
-    std::filesystem::path rootfs_;          ///< Path to the new root filesystem.
-    std::vector<BindMount> bind_mounts_;    ///< Bind mounts to set up.
-    std::vector<std::filesystem::path> mounted_paths_; ///< Paths that have been mounted (for cleanup).
-    bool is_set_up_;                        ///< Whether setup() has been called.
+    /// @name rootfs_
+    /// @brief Path to the new root filesystem.
+    std::filesystem::path rootfs_;
+    /// @name bind_mounts_
+    /// @brief Bind mounts to set up.
+    std::vector<BindMount> bind_mounts_;
+    /// @name mounted_paths_
+    /// @brief Paths that have been mounted (for cleanup).
+    std::vector<std::filesystem::path> mounted_paths_;
+    /// @name is_set_up_
+    /// @brief Whether setup() has been called.
+    bool is_set_up_{false};
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_MOUNTNAMESPACE_H
+#endif  // __linux__
+#endif  // COFFIN_NS_MOUNTNAMESPACE_H

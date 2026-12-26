@@ -1,0 +1,28 @@
+---
+# Protocol Buffers
+Language: Proto
+BasedOnStyle: Google
+ColumnLimit: 120
+---
+# libcoffin
+Language: Cpp
+BasedOnStyle: Google
+Standard: Latest
+IndentWidth: 4
+AccessModifierOffset: -4
+ColumnLimit: 120
+DerivePointerAlignment: false
+# The same order as llvm-include-order of clang-tidy: the header of the file,
+# the headers of the project, GoogleTest, and all other headers in alphabetical
+# order.
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 1
+  - Regex: "^<gtest/"
+    Priority: 2
+  - Regex: "^<"
+    Priority: 3
+SortIncludes:
+  Enabled: true
+  IgnoreCase: false

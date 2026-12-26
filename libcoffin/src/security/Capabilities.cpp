@@ -5,18 +5,25 @@
  * @brief Linux capability dropping and no_new_privs implementation.
  */
 
+#include <linux/prctl.h>
 #ifdef __linux__
 
+#include "coffin/common/exceptions/SystemException.h"
 #include "coffin/security/Capabilities.h"
-#include "coffin/common/exceptions/CoffinException.h"
 
 #include <cerrno>
-#include <cstring>
 #include <fstream>
 #include <string>
 #include <sys/prctl.h>
 
 namespace coffin::security {
+
+namespace {
+
+/// @brief Highest capability to drop if the kernel does not report one.
+constexpr int kFallbackLastCapability = 40;
+
+}  // namespace
 
 /**
  * @name dropAll
@@ -35,7 +42,7 @@ bool Capabilities::dropAll() {
     int last = lastCapability();
     if (last < 0) {
         // Cannot determine last capability; use a reasonable upper bound.
-        last = 40;
+        last = kFallbackLastCapability;
     }
 
     for (int cap = 0; cap <= last; ++cap) {
@@ -64,12 +71,7 @@ bool Capabilities::dropAll() {
  *
  * @return True on success, false on failure.
  */
-bool Capabilities::setNoNewPrivs() {
-    if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
-        return false;
-    }
-    return true;
-}
+bool Capabilities::setNoNewPrivs() { return ::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0; }
 
 /**
  * @name apply
@@ -81,12 +83,10 @@ bool Capabilities::setNoNewPrivs() {
  */
 void Capabilities::apply() {
     if (!dropAll()) {
-        throw CoffinException("failed to drop all capabilities: "
-                            + std::string(std::strerror(errno)));
+        throw SystemException("failed to drop all capabilities", errno);
     }
     if (!setNoNewPrivs()) {
-        throw CoffinException("failed to set PR_SET_NO_NEW_PRIVS: "
-                            + std::string(std::strerror(errno)));
+        throw SystemException("failed to set PR_SET_NO_NEW_PRIVS", errno);
     }
 }
 
@@ -96,7 +96,7 @@ void Capabilities::apply() {
  * @return True if no_new_privs is set for the current process.
  */
 bool Capabilities::isNoNewPrivsSet() {
-    int result = ::prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0);
+    int const result = ::prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0);
     return result == 1;
 }
 
@@ -119,6 +119,6 @@ int Capabilities::lastCapability() {
     return last;
 }
 
-} // namespace coffin::security
+}  // namespace coffin::security
 
-#endif // __linux__
+#endif  // __linux__
