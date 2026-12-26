@@ -22,7 +22,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <fcntl.h>
-#include <numeric>
 #include <string>
 #include <sys/mman.h>
 #include <system_error>
@@ -151,8 +150,11 @@ TEST_F(E2eFdPassingTest, e2e_FdPassing_DataIntegrity) {
     ASSERT_EQ(received.size(), 1U);
 
     // Write each value of a byte, and more bytes than one small read returns.
-    std::vector<std::uint8_t> pattern(kPatternSize);
-    std::ranges::iota(pattern, std::uint8_t{0});
+    std::vector<std::uint8_t> pattern;
+    pattern.reserve(kPatternSize);
+    for (std::size_t index = 0; index < kPatternSize; ++index) {
+        pattern.push_back(static_cast<std::uint8_t>(index));
+    }
     EXPECT_EQ(::write(received[0], pattern.data(), pattern.size()), pattern.size());
 
     // A write to a pipe of at most PIPE_BUF bytes is atomic, so one read gets all.
