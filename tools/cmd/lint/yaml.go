@@ -28,7 +28,7 @@ var yamlGrammarErrors = []string{
 
 // checkYAML validates the syntax and the format of YAML files.
 func checkYAML(root string, files []string) []Failure {
-	return checkEach(root, files, validateYAML, ".yaml", ".yml")
+	return checkEach(root, files, validateYAML, ".yaml", ".yml", ".clang-format", ".clang-tidy")
 }
 
 // validateYAML checks that a file is valid YAML without duplicate keys, and

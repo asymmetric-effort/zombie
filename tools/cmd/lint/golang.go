@@ -1,92 +1,76 @@
 package lint
 
 import (
-	"fmt"
+	"bytes"
+	"errors"
+	"go/format"
+	"go/scanner"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
-// goCmdRunner is the CmdRunner used by the Go checker.
-var goCmdRunner CmdRunner = defaultCmdRunner
+// goVetLine matches a problem that go vet reports.
+var goVetLine = regexp.MustCompile(`^(?:vet: )?(\S+\.go):(\d+)(?::\d+)?: (.*)$`)
 
-// checkGo runs gofmt -l and go vet on the repository.
+// checkGo checks the format of each Go file, and runs go vet.
 func checkGo(root string, files []string) []Failure {
-	var goFiles bool
+	failures := checkEach(root, files, validateGoFormat, ".go")
 	for _, f := range files {
 		if hasExtension(f, ".go") {
-			goFiles = true
-			break
+			return append(failures, runGoVet(root)...)
 		}
 	}
-	if !goFiles {
-		return nil
-	}
-
-	var failures []Failure
-
-	// gofmt -l: list files that are not formatted.
-	failures = append(failures, runGofmt(root)...)
-
-	// go vet ./...
-	failures = append(failures, runGoVet(root)...)
-
 	return failures
 }
 
-// runGofmt runs gofmt -l on root and returns a failure per unformatted file.
-func runGofmt(root string) []Failure {
-	stdout, _, err := goCmdRunner(root, "gofmt", "-l", ".")
+// validateGoFormat checks a file with the formatter of gofmt.
+func validateGoFormat(root, rel string) []Failure {
+	data, failures := readText(root, rel)
+	if failures != nil {
+		return failures
+	}
+	formatted, err := format.Source(data)
+	if list, ok := errors.AsType[scanner.ErrorList](err); ok {
+		for _, e := range list {
+			failures = append(failures, Failure{File: rel, Line: e.Pos.Line, Message: "invalid Go: " + e.Msg})
+		}
+		return failures
+	}
 	if err != nil {
-		return []Failure{{
-			File:    ".",
-			Message: fmt.Sprintf("gofmt failed: %v", err),
-		}}
+		return []Failure{fileFailure(rel, "gofmt: "+err.Error())}
 	}
-	var failures []Failure
-	for _, line := range strings.Split(strings.TrimSpace(string(stdout)), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		failures = append(failures, Failure{
-			File:    line,
-			Message: "file not formatted by gofmt",
-		})
+	if !bytes.Equal(data, formatted) {
+		return []Failure{{File: rel, Line: firstDifference(data, formatted), Message: "file not formatted by gofmt"}}
 	}
-	return failures
+	return nil
 }
 
-// runGoVet runs go vet ./... and returns a failure per diagnostic.
+// runGoVet runs go vet on all packages, with the end-to-end tests.
 func runGoVet(root string) []Failure {
-	_, stderr, err := goCmdRunner(root, "go", "vet", "./...")
+	stdout, stderr, err := defaultCmdRunner(root, "go", "vet", "-tags", "e2e", "./...")
 	if err == nil {
 		return nil
 	}
+	output := string(stdout) + string(stderr)
 	var failures []Failure
-	for _, line := range strings.Split(string(stderr), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
+	for line := range strings.Lines(output) {
+		line = strings.TrimRight(line, "\n")
+		if match := goVetLine.FindStringSubmatch(line); match != nil {
+			number, _ := strconv.Atoi(match[2])
+			failures = append(failures, Failure{
+				File:    strings.TrimPrefix(match[1], "./"),
+				Line:    max(number, 1),
+				Message: "go vet: " + match[3],
+			})
+		} else if len(failures) > 0 && strings.HasPrefix(line, "\t") {
+			failures[len(failures)-1].Message += " " + strings.TrimSpace(line)
 		}
-		// go vet output is typically "file.go:line:col: message"
-		failures = append(failures, parseGoToolLine("go vet", line))
+	}
+	if failures == nil {
+		return []Failure{fileFailure("go.mod", "go vet failed: "+strings.TrimSpace(output)+" "+err.Error())}
 	}
 	return failures
-}
-
-// parseGoToolLine parses a "file:line: msg" line from Go tool output.
-func parseGoToolLine(tool, line string) Failure {
-	// Try to parse "file:line:col: message" or "file:line: message".
-	parts := strings.SplitN(line, ":", 4)
-	if len(parts) >= 3 {
-		file := parts[0]
-		lineNo := 0
-		fmt.Sscanf(parts[1], "%d", &lineNo)
-		msg := strings.TrimSpace(strings.Join(parts[2:], ":"))
-		if lineNo > 0 {
-			return Failure{File: file, Line: lineNo, Message: fmt.Sprintf("%s: %s", tool, msg)}
-		}
-	}
-	return Failure{File: ".", Message: fmt.Sprintf("%s: %s", tool, line)}
 }
 
 func init() {

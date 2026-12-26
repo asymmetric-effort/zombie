@@ -1,30 +1,12 @@
 package lint
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
-
-// CmdRunner executes an external command and returns combined
-// stdout, stderr, and any error.
-type CmdRunner func(dir string, name string, args ...string) (stdout []byte, stderr []byte, err error)
-
-// defaultCmdRunner is the production CmdRunner that delegates to exec.Command.
-func defaultCmdRunner(dir string, name string, args ...string) ([]byte, []byte, error) {
-	cmd := exec.Command(name, args...)
-	cmd.Dir = dir
-	var stderrBuf bytes.Buffer
-	cmd.Stderr = &stderrBuf
-	out, err := cmd.Output()
-	return out, stderrBuf.Bytes(), err
-}
-
-// LookPathFunc checks whether a program exists in PATH.
-type LookPathFunc func(name string) (string, error)
 
 // cppLookPath is the function used to check for C++ tools.
 // Tests replace this to control behaviour.

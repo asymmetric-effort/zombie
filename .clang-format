@@ -1,0 +1,5 @@
+---
+# Protocol Buffers
+Language: Proto
+BasedOnStyle: Google
+ColumnLimit: 120

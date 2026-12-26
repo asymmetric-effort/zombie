@@ -1,7 +1,6 @@
 package lint
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,34 +28,6 @@ func TestDiscoverFilesWalkError100(t *testing.T) {
 	if err == nil {
 		t.Error("expected error from discoverFiles with inaccessible subdirectory")
 	}
-}
-
-// TestCheckProtobufNoProtoc verifies the warning branch when protoc is not found.
-func TestCheckProtobufNoProtoc(t *testing.T) {
-	dir := t.TempDir()
-	// Create a minimal .proto file.
-	proto := `syntax = "proto3";
-package test;
-option go_package = "test/proto";
-
-message Foo {
-  string name = 1;
-}
-`
-	if err := os.WriteFile(filepath.Join(dir, "test.proto"), []byte(proto), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// Override protocLookPath to simulate protoc not found.
-	orig := protocLookPath
-	defer func() { protocLookPath = orig }()
-	protocLookPath = func(name string) (string, error) {
-		return "", errors.New("not found")
-	}
-
-	failures := checkProtobuf(dir, []string{"test.proto"})
-	// Should not add failures for missing protoc, just a warning.
-	_ = failures
 }
 
 // TestCheckRestrictionsReadError verifies that checkRestrictions skips files
