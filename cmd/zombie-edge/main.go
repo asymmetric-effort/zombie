@@ -36,9 +36,13 @@ func main() {
 	certMgr := edge.NewCertManager(edge.CertManagerConfig{})
 	cfg := edge.DefaultServerConfig()
 
+	// Create the forwarder that connects to the local zombied via
+	// Unix socket and to remote hosts via gRPC.
+	forwarder := edge.NewZombiedForwarder(edge.ZombiedForwarderConfig{})
+
 	srv := edge.NewServer(
 		cfg, router, rateLimiter, selector, retrier,
-		f2f, health, certMgr, nil,
+		f2f, health, certMgr, forwarder,
 	)
 
 	// Start gRPC server for inter-host forwarding.

@@ -180,10 +180,10 @@ func (g *GossipReplicator) sendToPeer(ctx context.Context, client hubpb.HubClien
 					FunctionId: meta.LogicalName,
 					BaseHash:   baseHash[:],
 					TargetHash: meta.Hash[:],
+					Data:       diff,
 				})
 				// If diff transfer fails or is unimplemented, fall through to full.
 				if err == nil {
-					_ = diff // diff was sent via the request; peer computes locally
 					return nil
 				}
 			}
@@ -218,14 +218,45 @@ func (g *GossipReplicator) CheckAvailability(_ context.Context, req *hubpb.Avail
 	return resp, nil
 }
 
-// TransferDiff implements the Hub gRPC service. It computes and returns
-// a compressed diff between base and target versions.
+// TransferDiff implements the Hub gRPC service. When the request carries
+// diff data, the receiver applies it to reconstruct the target binary and
+// stores it. When no data is included, it computes and returns the diff
+// between base and target versions from local storage.
 func (g *GossipReplicator) TransferDiff(_ context.Context, req *hubpb.DiffTransferRequest) (*hubpb.DiffTransferResponse, error) {
 	logicalName := req.GetFunctionId()
 	var baseHash, targetHash [32]byte
 	copy(baseHash[:], req.GetBaseHash())
 	copy(targetHash[:], req.GetTargetHash())
 
+	// If the sender included diff data, apply it to reconstruct the target.
+	if len(req.GetData()) > 0 {
+		baseContent, err := g.storage.Load(logicalName, baseHash)
+		if err != nil {
+			return nil, status.Errorf(codes.NotFound, "base binary not found for diff apply")
+		}
+
+		targetContent, err := ApplyDiff(baseContent, req.GetData())
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "failed to apply diff: %v", err)
+		}
+
+		actual := sha256.Sum256(targetContent)
+		if actual != targetHash {
+			return nil, status.Errorf(codes.DataLoss, "diff apply produced wrong hash")
+		}
+
+		if err := g.storage.Store(logicalName, logicalName, targetContent, targetHash); err != nil {
+			return nil, status.Errorf(codes.Internal, "failed to store binary: %v", err)
+		}
+
+		th := targetHash
+		return &hubpb.DiffTransferResponse{
+			FunctionId: logicalName,
+			TargetHash: th[:],
+		}, nil
+	}
+
+	// Legacy path: compute and return a diff from local storage.
 	targetContent, err := g.storage.Load(logicalName, targetHash)
 	if err != nil {
 		return nil, status.Errorf(codes.NotFound, "target binary not found")
@@ -233,7 +264,6 @@ func (g *GossipReplicator) TransferDiff(_ context.Context, req *hubpb.DiffTransf
 
 	baseContent, err := g.storage.Load(logicalName, baseHash)
 	if err != nil {
-		// No base; send full compressed binary.
 		compressed, _ := CompressFull(targetContent)
 		th := targetHash
 		return &hubpb.DiffTransferResponse{

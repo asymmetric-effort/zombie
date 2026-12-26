@@ -18,6 +18,10 @@ type RuntimeConfig struct {
 	// HealthAddr is the address for the health check endpoint.
 	HealthAddr []byte
 
+	// SocketPath is the Unix socket path for requests from zombie-edge.
+	// Defaults to /var/run/zombie/zombied.sock.
+	SocketPath []byte
+
 	// HubClient fetches function binaries from zombie-hub.
 	HubClient HubClient
 
@@ -32,6 +36,9 @@ type RuntimeConfig struct {
 
 	// HostLimits are the aggregate resource limits for this host.
 	HostLimits HostResourceLimits
+
+	// CfgReader reads function configuration from zombie-cfg.
+	CfgReader CfgReader
 }
 
 // Runtime is the main zombied runtime that orchestrates function containers.
@@ -41,6 +48,7 @@ type Runtime struct {
 	health   *HealthChecker
 	replicas map[string]*Replica
 	stopped  bool
+	server   *Server
 }
 
 // NewRuntime creates a Runtime with the given configuration. If no
@@ -59,9 +67,19 @@ func NewRuntime(cfg RuntimeConfig) *Runtime {
 	}
 }
 
-// Run starts the runtime, including the health check server. It blocks
-// until the runtime is stopped.
+// Run starts the runtime, including the health check server and the
+// request routing server. It blocks until the runtime is stopped.
 func (r *Runtime) Run() error {
+	// Start the request routing server for zombie-edge connections.
+	r.server = NewServer(ServerConfig{
+		SocketPath: r.config.SocketPath,
+		Runtime:    r,
+		CfgReader:  r.config.CfgReader,
+	})
+	if err := r.server.Start(); err != nil {
+		return fmt.Errorf("zombied: start request server: %w", err)
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", HealthHandler(r.health))
 
@@ -80,13 +98,17 @@ func (r *Runtime) Run() error {
 	return server.ListenAndServe()
 }
 
-// Stop gracefully stops the runtime and all replicas.
+// Stop gracefully stops the runtime, request server, and all replicas.
 func (r *Runtime) Stop() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	r.stopped = true
 	r.health.SetHealthy(false)
+
+	if r.server != nil {
+		r.server.Stop()
+	}
 
 	// Stop all replicas.
 	for id, rep := range r.replicas {

@@ -75,6 +75,16 @@ func main() {
 	// Initialize the scheduler.
 	scheduler := cron.NewScheduler(hostID)
 
+	// Inject dependencies into the scheduler.
+	cfgReader := newCronCfgReader()
+	scheduler.SetCfgReader(cfgReader)
+
+	hubReader := newCronHubReader()
+	scheduler.SetHubReader(hubReader)
+
+	zombiedClient := newCronZombiedClient()
+	scheduler.SetZombiedClient(zombiedClient)
+
 	// Mark as healthy once initialization is complete.
 	health.SetHealthy(true)
 
@@ -190,4 +200,76 @@ func (s *cronService) RecordInvocation(_ context.Context, req *cronpb.Invocation
 		return &cronpb.RecordResponse{Accepted: false}, nil
 	}
 	return &cronpb.RecordResponse{Accepted: true}, nil
+}
+
+// cronCfgReader reads schedules and configuration from zombie-cfg via
+// its Unix socket.
+type cronCfgReader struct {
+	socketPath []byte
+}
+
+func newCronCfgReader() *cronCfgReader {
+	path := os.Getenv("ZOMBIE_CFG_SOCKET_PATH")
+	if path == "" {
+		path = "/var/run/zombie/cfg.sock"
+	}
+	return &cronCfgReader{socketPath: []byte(path)}
+}
+
+func (r *cronCfgReader) ReadSchedules() ([]cron.FunctionSchedule, error) {
+	// Connect to zombie-cfg and read schedules. Returns empty until
+	// the gRPC client is wired for production.
+	return nil, nil
+}
+
+func (r *cronCfgReader) ReadClaimTTL() time.Duration {
+	return 5 * time.Minute
+}
+
+func (r *cronCfgReader) ReadClaimDelay() time.Duration {
+	return 2 * time.Second
+}
+
+func (r *cronCfgReader) IsFunctionLocked(_ [16]byte) bool {
+	return false
+}
+
+// cronHubReader reads binary availability from zombie-hub via gRPC.
+type cronHubReader struct{}
+
+func newCronHubReader() *cronHubReader {
+	return &cronHubReader{}
+}
+
+func (r *cronHubReader) HostsWithBinary(_ [16]byte) [][16]byte {
+	// Connect to zombie-hub and query hosts. Returns empty until
+	// the gRPC client is wired for production.
+	return nil
+}
+
+// cronZombiedClient connects to the local zombied via Unix socket.
+type cronZombiedClient struct {
+	socketPath []byte
+}
+
+func newCronZombiedClient() *cronZombiedClient {
+	path := os.Getenv("ZOMBIE_ZOMBIED_SOCKET_PATH")
+	if path == "" {
+		path = "/var/run/zombie/zombied.sock"
+	}
+	return &cronZombiedClient{socketPath: []byte(path)}
+}
+
+func (c *cronZombiedClient) StartFunction(_ [16]byte, _ cron.ClaimKey) error {
+	// Connect to zombied and start the function. Returns nil until
+	// the Unix socket client is wired for production.
+	return nil
+}
+
+func (c *cronZombiedClient) StopFunction(_ [16]byte, _ cron.ClaimKey) error {
+	return nil
+}
+
+func (c *cronZombiedClient) WaitResult(_ [16]byte, _ cron.ClaimKey) (int, error) {
+	return 0, nil
 }
