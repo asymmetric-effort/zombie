@@ -123,8 +123,15 @@ func runtimeCmd() *cobra.Command {
 		Use:   "runtime",
 		Short: "Run the zombied runtime (inside the zombied container)",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			healthAddr := os.Getenv("ZOMBIE_RUNTIME_HEALTH_PORT")
+			if healthAddr == "" {
+				healthAddr = "8080"
+			}
+			socketPath := os.Getenv("ZOMBIE_RUNTIME_SOCKET")
+
 			rt := zombied.NewRuntime(zombied.RuntimeConfig{
-				HealthAddr: []byte(":8080"),
+				HealthAddr: []byte(":" + healthAddr),
+				SocketPath: []byte(socketPath),
 			})
 			return rt.Run()
 		},
