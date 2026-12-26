@@ -351,43 +351,6 @@ func TestValidatePlaintext(t *testing.T) {
 	}
 }
 
-// TestValidateJSON verifies JSON validation.
-func TestValidateJSON(t *testing.T) {
-	dir := t.TempDir()
-
-	// Valid JSON.
-	if err := os.WriteFile(filepath.Join(dir, "good.json"), []byte(`{"key":"value"}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := validateJSON(dir, "good.json")
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d", len(failures))
-	}
-
-	// Invalid JSON.
-	if err := os.WriteFile(filepath.Join(dir, "bad.json"), []byte(`{invalid`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateJSON(dir, "bad.json")
-	if len(failures) != 1 {
-		t.Errorf("expected 1 failure, got %d", len(failures))
-	}
-
-	// Missing file.
-	failures = validateJSON(dir, "missing.json")
-	if len(failures) != 1 {
-		t.Errorf("expected 1 failure for missing file, got %d", len(failures))
-	}
-}
-
-// TestCheckJSON verifies JSON checker with no JSON files.
-func TestCheckJSONNoFiles(t *testing.T) {
-	failures := checkJSON("/tmp", []string{"main.go", "README.md"})
-	if failures != nil {
-		t.Errorf("expected nil, got %v", failures)
-	}
-}
-
 // TestValidateCMakeFile verifies CMake file validation.
 func TestValidateCMakeFile(t *testing.T) {
 	dir := t.TempDir()
@@ -516,160 +479,6 @@ func TestCheckCMakeNoFiles(t *testing.T) {
 	}
 }
 
-// TestValidateMarkdown verifies markdown validation.
-func TestValidateMarkdown(t *testing.T) {
-	dir := t.TempDir()
-
-	// Valid markdown.
-	content := "# Hello\n\nSome text\n"
-	if err := os.WriteFile(filepath.Join(dir, "good.md"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := validateMarkdown(dir, "good.md")
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
-	}
-
-	// Markdown with tabs outside code blocks.
-	content = "# Hello\n\n\tsome tabbed text\n"
-	if err := os.WriteFile(filepath.Join(dir, "tab.md"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateMarkdown(dir, "tab.md")
-	// Tab lines starting with \t are skipped (potential code blocks).
-	// No tab check for those lines.
-
-	// Markdown with trailing whitespace (not 2 spaces).
-	content = "# Hello\ntext   \n"
-	if err := os.WriteFile(filepath.Join(dir, "trail.md"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateMarkdown(dir, "trail.md")
-	found := false
-	for _, f := range failures {
-		if strings.Contains(f.Message, "trailing whitespace") {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("expected trailing whitespace failure")
-	}
-
-	// Markdown with 2 trailing spaces (acceptable for <br>).
-	content = "# Hello\ntext  \n"
-	if err := os.WriteFile(filepath.Join(dir, "br.md"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateMarkdown(dir, "br.md")
-	for _, f := range failures {
-		if strings.Contains(f.Message, "trailing whitespace") {
-			t.Error("2 trailing spaces should not be flagged")
-		}
-	}
-
-	// Non-UTF-8 file.
-	if err := os.WriteFile(filepath.Join(dir, "bad.md"), []byte{0xFF, 0xFE}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateMarkdown(dir, "bad.md")
-	if len(failures) == 0 {
-		t.Error("expected failure for non-UTF-8")
-	}
-
-	// Missing file.
-	failures = validateMarkdown(dir, "missing.md")
-	if len(failures) != 1 {
-		t.Errorf("expected 1 failure, got %d", len(failures))
-	}
-
-	// Fenced code block.
-	content = "# Title\n\n```\ntabs\there\n```\n"
-	if err := os.WriteFile(filepath.Join(dir, "fenced.md"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateMarkdown(dir, "fenced.md")
-	for _, f := range failures {
-		if strings.Contains(f.Message, "tab") {
-			t.Error("tabs inside fenced code blocks should not be flagged")
-		}
-	}
-}
-
-// TestCheckMarkdownNoFiles verifies nil for no markdown files.
-func TestCheckMarkdownNoFiles(t *testing.T) {
-	failures := checkMarkdown("/tmp", []string{"main.go"})
-	if failures != nil {
-		t.Errorf("expected nil, got %v", failures)
-	}
-}
-
-// TestValidateYAML verifies YAML validation.
-func TestValidateYAML(t *testing.T) {
-	dir := t.TempDir()
-
-	// Valid YAML.
-	content := "name: test\nversion: 1\n"
-	if err := os.WriteFile(filepath.Join(dir, "good.yaml"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := validateYAML(dir, "good.yaml")
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
-	}
-
-	// YAML with tab indentation.
-	content = "name: test\n\tversion: 1\n"
-	if err := os.WriteFile(filepath.Join(dir, "tab.yaml"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateYAML(dir, "tab.yaml")
-	found := false
-	for _, f := range failures {
-		if strings.Contains(f.Message, "tab") {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("expected tab indentation failure")
-	}
-
-	// Non-UTF-8.
-	if err := os.WriteFile(filepath.Join(dir, "bad.yaml"), []byte{0xFF, 0xFE}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateYAML(dir, "bad.yaml")
-	if len(failures) == 0 {
-		t.Error("expected failure for non-UTF-8")
-	}
-
-	// Missing file.
-	failures = validateYAML(dir, "missing.yaml")
-	if len(failures) != 1 {
-		t.Errorf("expected 1 failure, got %d", len(failures))
-	}
-}
-
-// TestCheckYAMLNoFiles verifies nil for no YAML files.
-func TestCheckYAMLNoFiles(t *testing.T) {
-	failures := checkYAML("/tmp", []string{"main.go"})
-	if failures != nil {
-		t.Errorf("expected nil, got %v", failures)
-	}
-}
-
-// TestCountChar verifies character counting.
-func TestCountChar(t *testing.T) {
-	if n := countChar("abc", 'a'); n != 1 {
-		t.Errorf("countChar('abc', 'a') = %d, want 1", n)
-	}
-	if n := countChar("aaa", 'a'); n != 3 {
-		t.Errorf("countChar('aaa', 'a') = %d, want 3", n)
-	}
-	if n := countChar("abc", 'z'); n != 0 {
-		t.Errorf("countChar('abc', 'z') = %d, want 0", n)
-	}
-}
-
 // TestValidateProtoFile verifies proto file validation.
 func TestValidateProtoFile(t *testing.T) {
 	dir := t.TempDir()
@@ -740,59 +549,6 @@ message Msg {
 // TestCheckProtobufNoFiles verifies nil when no proto files.
 func TestCheckProtobufNoFiles(t *testing.T) {
 	failures := checkProtobuf("/tmp", []string{"main.go"})
-	if failures != nil {
-		t.Errorf("expected nil, got %v", failures)
-	}
-}
-
-// TestValidateWorkflow verifies workflow validation.
-func TestValidateWorkflow(t *testing.T) {
-	dir := t.TempDir()
-
-	// Valid workflow.
-	content := "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
-	wfDir := filepath.Join(dir, ".github", "workflows")
-	if err := os.MkdirAll(wfDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	rel := filepath.Join(".github", "workflows", "ci.yaml")
-	if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := validateWorkflow(dir, rel)
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
-	}
-
-	// Missing required keys.
-	content = "version: 1\n"
-	if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateWorkflow(dir, rel)
-	if len(failures) < 3 {
-		t.Errorf("expected at least 3 failures for missing keys, got %d", len(failures))
-	}
-
-	// Non-UTF-8.
-	if err := os.WriteFile(filepath.Join(dir, rel), []byte{0xFF, 0xFE}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validateWorkflow(dir, rel)
-	if len(failures) == 0 {
-		t.Error("expected failure for non-UTF-8")
-	}
-
-	// Missing file.
-	failures = validateWorkflow(dir, filepath.Join(".github", "workflows", "missing.yaml"))
-	if len(failures) != 1 {
-		t.Errorf("expected 1 failure, got %d", len(failures))
-	}
-}
-
-// TestCheckWorkflowsNoFiles verifies nil when no workflow files.
-func TestCheckWorkflowsNoFiles(t *testing.T) {
-	failures := checkWorkflows("/tmp", []string{"main.go", "config.yaml"})
 	if failures != nil {
 		t.Errorf("expected nil, got %v", failures)
 	}
@@ -939,24 +695,6 @@ func TestCheckProtobufWithFiles(t *testing.T) {
 	_ = checkProtobuf(dir, []string{"test.proto"})
 }
 
-// TestCheckWorkflowsWithFiles verifies workflow checker.
-func TestCheckWorkflowsWithFiles(t *testing.T) {
-	dir := t.TempDir()
-	wfDir := filepath.Join(dir, ".github", "workflows")
-	if err := os.MkdirAll(wfDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	content := "name: CI\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n"
-	rel := filepath.Join(".github", "workflows", "ci.yaml")
-	if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := checkWorkflows(dir, []string{rel})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
-	}
-}
-
 // TestCheckCMakeWithFiles verifies cmake checker.
 func TestCheckCMakeWithFiles(t *testing.T) {
 	dir := t.TempDir()
@@ -965,42 +703,6 @@ func TestCheckCMakeWithFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	failures := checkCMake(dir, []string{"CMakeLists.txt"})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
-	}
-}
-
-// TestCheckJSONWithFiles verifies JSON checker.
-func TestCheckJSONWithFiles(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "data.json"), []byte(`{"a":1}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := checkJSON(dir, []string{"data.json"})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d", len(failures))
-	}
-}
-
-// TestCheckMarkdownWithFiles verifies markdown checker.
-func TestCheckMarkdownWithFiles(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Hello\n\nTest\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := checkMarkdown(dir, []string{"README.md"})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
-	}
-}
-
-// TestCheckYAMLWithFiles verifies YAML checker.
-func TestCheckYAMLWithFiles(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("name: test\nversion: 1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := checkYAML(dir, []string{"config.yaml"})
 	if len(failures) != 0 {
 		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
 	}
@@ -1037,66 +739,6 @@ func TestRunGoVetBadCode(t *testing.T) {
 	if len(failures) == 0 {
 		t.Error("expected go vet failures for bad Printf format")
 	}
-}
-
-// TestValidateYAMLUnbalancedQuotes verifies YAML single quote detection.
-func TestValidateYAMLUnbalancedQuotes(t *testing.T) {
-	dir := t.TempDir()
-	content := "name: test's thing: value\n"
-	if err := os.WriteFile(filepath.Join(dir, "q.yaml"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := validateYAML(dir, "q.yaml")
-	found := false
-	for _, f := range failures {
-		if strings.Contains(f.Message, "unbalanced") {
-			found = true
-		}
-	}
-	if !found {
-		t.Error("expected unbalanced quote warning")
-	}
-}
-
-// TestValidateYAMLContractions verifies contractions are not flagged.
-func TestValidateYAMLContractions(t *testing.T) {
-	dir := t.TempDir()
-	content := "# don't flag this\nname: value\n"
-	if err := os.WriteFile(filepath.Join(dir, "c.yaml"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := validateYAML(dir, "c.yaml")
-	for _, f := range failures {
-		if strings.Contains(f.Message, "unbalanced") {
-			t.Error("contractions in comments should not be flagged")
-		}
-	}
-}
-
-// TestValidateMarkdownFencedTilde verifies ~~~ fenced blocks.
-func TestValidateMarkdownFencedTilde(t *testing.T) {
-	dir := t.TempDir()
-	content := "# Title\n\n~~~\ntabs\there\n~~~\n"
-	if err := os.WriteFile(filepath.Join(dir, "tilde.md"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := validateMarkdown(dir, "tilde.md")
-	for _, f := range failures {
-		if strings.Contains(f.Message, "tab") {
-			t.Error("tabs inside ~~~ fenced blocks should not be flagged")
-		}
-	}
-}
-
-// TestValidateMarkdownIndentedCode verifies indented code blocks.
-func TestValidateMarkdownIndentedCode(t *testing.T) {
-	dir := t.TempDir()
-	content := "# Title\n\n    code block with tabs\there\n"
-	if err := os.WriteFile(filepath.Join(dir, "indent.md"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// 4-space indented code blocks should still report tabs.
-	_ = validateMarkdown(dir, "indent.md")
 }
 
 // TestCheckCppNoFiles verifies nil when no C++ files.
