@@ -133,3 +133,50 @@ func TestMarkdown(t *testing.T) {
 		compareFailures(t, "b.md", checkMarkdown(root, []string{"a.md"}), []string{"1: not valid UTF-8", "1: not valid UTF-8"})
 	})
 }
+
+// TestPlaintext verifies the plain text checker.
+func TestPlaintext(t *testing.T) {
+	// The checker examines all types of files.
+	check := func(root string, files []string) []Failure {
+		return checkEach(root, files, func(root, rel string) []Failure { return checkPlaintext(root, []string{rel}) }, ".txt")
+	}
+	checkSamples(t, check, "a.txt", []sample{
+		{"valid", "a\n\n  b\n", nil},
+		{"empty", "", nil},
+		{"trailing whitespace", "a\nb \nc\t\n", []string{"2: trailing whitespace", "3: trailing whitespace"}},
+		{"CRLF", "a\nb\r\n", []string{"2: CR in line ending"}},
+		{"CR", "a\rb\n", []string{"1: CR in line ending"}},
+		{"no newline at the end", "a\nb", []string{"2: no newline at the end"}},
+	})
+}
+
+// TestEveryFailureHasLine verifies that each failure of a tree with an error
+// for every checker names a file and a line.
+func TestEveryFailureHasLine(t *testing.T) {
+	root := t.TempDir()
+	broken := map[string]string{
+		"a.go": "package\n", "a.proto": "x\n", "a.md": "## A\n", "a.json": "x\n", "a.yaml": "a: [\n", "a.cmake": "x\n",
+		"a.pem": "x\n", "a.sh": "x\n", "a.xyz": "x\n", "LICENSE": "x \n", ".github/workflows/a.yml": "on: push\n", "go.mod": "x\n",
+	}
+	for name, content := range broken {
+		writeSample(t, root, name, content)
+	}
+	files, err := discoverFiles(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := map[string]bool{}
+	for _, entry := range checkers {
+		for _, f := range entry.checker(root, files) {
+			failed[f.File] = true
+			if f.Line < 1 || f.File == "." || f.File == "" || f.Message == "" {
+				t.Errorf("%s: failure without a location: %+v", entry.name, f)
+			}
+		}
+	}
+	for name := range broken {
+		if !failed[name] {
+			t.Errorf("no failure for %s", name)
+		}
+	}
+}

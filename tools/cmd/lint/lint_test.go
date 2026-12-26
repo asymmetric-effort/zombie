@@ -145,7 +145,7 @@ func TestRunCleanRepo(t *testing.T) {
 	dir := t.TempDir()
 
 	// Create a minimal valid repo structure with go.mod.
-	if err := os.WriteFile(filepath.Join(dir, "LICENSE"), []byte("MIT License"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "LICENSE"), []byte("MIT License\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/test\n\ngo 1.21\n"), 0o600); err != nil {
@@ -241,11 +241,6 @@ func TestFailureString(t *testing.T) {
 	if f1.String() != "foo.go:10: bad thing" {
 		t.Errorf("got %q", f1.String())
 	}
-
-	f2 := Failure{File: "bar.go", Message: "another issue"}
-	if f2.String() != "bar.go: another issue" {
-		t.Errorf("got %q", f2.String())
-	}
 }
 
 // TestRegisterChecker verifies that registerChecker adds to checkers list.
@@ -294,62 +289,6 @@ func TestRunCollectsMultipleFailures(t *testing.T) {
 }
 
 // --- Validation function tests ---
-
-// TestValidatePlaintext verifies encoding and trailing whitespace checks.
-func TestValidatePlaintext(t *testing.T) {
-	dir := t.TempDir()
-
-	// Valid file.
-	if err := os.WriteFile(filepath.Join(dir, "good.txt"), []byte("hello\nworld\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures := validatePlaintext(dir, "good.txt")
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d: %v", len(failures), failures)
-	}
-
-	// File with trailing whitespace.
-	if err := os.WriteFile(filepath.Join(dir, "trail.txt"), []byte("hello   \n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validatePlaintext(dir, "trail.txt")
-	if len(failures) != 1 {
-		t.Errorf("expected 1 failure for trailing whitespace, got %d", len(failures))
-	}
-
-	// File with CRLF.
-	if err := os.WriteFile(filepath.Join(dir, "crlf.txt"), []byte("hello\r\nworld\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validatePlaintext(dir, "crlf.txt")
-	if len(failures) == 0 {
-		t.Error("expected failure for CRLF")
-	}
-
-	// File with CR only.
-	if err := os.WriteFile(filepath.Join(dir, "cr.txt"), []byte("hello\rworld"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validatePlaintext(dir, "cr.txt")
-	if len(failures) == 0 {
-		t.Error("expected failure for CR")
-	}
-
-	// Non-UTF-8 file.
-	if err := os.WriteFile(filepath.Join(dir, "bad.txt"), []byte{0xFF, 0xFE, 0x00, 0x01}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	failures = validatePlaintext(dir, "bad.txt")
-	if len(failures) == 0 {
-		t.Error("expected failure for non-UTF-8")
-	}
-
-	// Missing file.
-	failures = validatePlaintext(dir, "missing.txt")
-	if len(failures) != 1 {
-		t.Errorf("expected 1 failure for missing file, got %d", len(failures))
-	}
-}
 
 // TestCheckCppNoFiles verifies nil when no C++ files.
 func TestCheckCppNoFiles(t *testing.T) {

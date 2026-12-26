@@ -30,8 +30,8 @@ func TestDiscoverFilesWalkError100(t *testing.T) {
 	}
 }
 
-// TestCheckRestrictionsReadError verifies that checkRestrictions skips files
-// that cannot be read.
+// TestCheckRestrictionsReadError verifies that a file that cannot be read is a
+// failure, because it was not checked.
 func TestCheckRestrictionsReadError(t *testing.T) {
 	dir := t.TempDir()
 	// Create a file, then make it unreadable.
@@ -44,9 +44,6 @@ func TestCheckRestrictionsReadError(t *testing.T) {
 	}
 	defer os.Chmod(f, 0o600)
 
-	// Should not crash; the file should be skipped.
 	failures := checkRestrictions(dir, []string{"myfile.txt"})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures for unreadable file, got %d", len(failures))
-	}
+	compareFailures(t, "myfile.txt", failures, []string{"1: cannot read file"})
 }
