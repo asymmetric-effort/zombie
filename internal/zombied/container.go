@@ -118,6 +118,11 @@ type Replica struct {
 	exitErr  error
 	runtime  ContainerRuntimeInterface
 
+	// parentFDs holds the parent-side FDs from socketpairs when using
+	// the process runtime. These are used for direct frame routing
+	// without going through Unix socket listeners.
+	parentFDs [5]*os.File
+
 	// Stdout is the path where the container's stdout is redirected.
 	// Set to /dev/null to discard function stdout.
 	Stdout []byte
@@ -190,6 +195,15 @@ func NewReplica(funcID []byte, cfg FunctionConfig, rtCfg RuntimeConfig) (*Replic
 		return nil, fmt.Errorf("start container: %w", err)
 	}
 
+	// If using the process runtime, retrieve the parent-side socket FDs
+	// for direct frame routing.
+	if pr, ok := rt.(*processRuntime); ok {
+		fds, err := pr.ParentSocketFDs(id)
+		if err == nil {
+			rep.parentFDs = fds
+		}
+	}
+
 	return rep, nil
 }
 
@@ -229,6 +243,16 @@ func (r *Replica) IsStopped() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.stopped
+}
+
+// ParentFDs returns the parent-side file descriptors for the five socket
+// pairs. These are non-nil only when using the process runtime (which
+// creates socketpairs instead of Unix socket listeners). The five FDs
+// correspond to: inbound, outbound, logs, stats, cfg.
+func (r *Replica) ParentFDs() [5]*os.File {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.parentFDs
 }
 
 // createSocketSet creates five Unix sockets in a temporary directory for

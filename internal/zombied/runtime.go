@@ -43,8 +43,15 @@ type Runtime struct {
 	stopped  bool
 }
 
-// NewRuntime creates a Runtime with the given configuration.
+// NewRuntime creates a Runtime with the given configuration. If no
+// ContainerRuntime is provided, it creates a process-based runtime that
+// executes function binaries as plain OS processes with socket pairs for
+// IPC. When the cgo_coffin build tag is set, use NewCoffinRuntime()
+// instead for real container isolation.
 func NewRuntime(cfg RuntimeConfig) *Runtime {
+	if cfg.ContainerRuntime == nil {
+		cfg.ContainerRuntime = NewProcessRuntime(ProcessRuntimeConfig{})
+	}
 	return &Runtime{
 		config:   cfg,
 		health:   NewHealthChecker(),
