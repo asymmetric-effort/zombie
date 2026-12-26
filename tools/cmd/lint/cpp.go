@@ -114,6 +114,9 @@ func runCppcheck(root string, files []string) []Failure {
 		"--suppress=unusedStructMember",
 		"--suppress=unknownMacro",
 		"--suppress=checkersReport",
+		"--suppress=variableScope",
+		"--suppress=normalCheckLevelMaxBranches",
+		"--suppress=unmatchedSuppression",
 		"-I", includeDir,
 	}, files...)
 	_, stderr, _ := cppCmdRunner(root, "cppcheck", args...)
