@@ -14,6 +14,8 @@ add_compile_options(
     -Werror
     -Wpedantic
     -stdlib=libc++
+    # cgo refuses objects that have embedded linker options.
+    -fno-autolink
 )
 
 add_link_options(

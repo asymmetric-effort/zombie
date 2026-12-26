@@ -72,6 +72,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
+      - name: Install C++ tools
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build libc++-dev libc++abi-dev
       - run: go run ./tools cover
 
   build:
@@ -80,12 +82,14 @@ jobs:
       always() &&
       needs.changes.outputs.build == 'true' &&
       (needs.test.result == 'success' || needs.test.result == 'skipped')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
+      - name: Install C++ tools
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build libc++-dev libc++abi-dev
       - run: go run ./tools build
 
   e2e:
@@ -94,11 +98,13 @@ jobs:
       always() &&
       needs.changes.outputs.e2e == 'true' &&
       (needs.build.result == 'success' || needs.build.result == 'skipped')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
+      - name: Install C++ tools
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build libc++-dev libc++abi-dev
       - run: go run ./tools build
       - run: go run ./tools e2e

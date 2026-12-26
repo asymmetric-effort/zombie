@@ -51,7 +51,10 @@ TEST(SeccompFilterTest, unit_SeccompFilter_AllowedSyscallsContainEssentials) {
     EXPECT_NE(std::find(syscalls.begin(), syscalls.end(), SYS_futex), syscalls.end());
     EXPECT_NE(std::find(syscalls.begin(), syscalls.end(), SYS_openat), syscalls.end());
     EXPECT_NE(std::find(syscalls.begin(), syscalls.end(), SYS_getrandom), syscalls.end());
+    EXPECT_NE(std::find(syscalls.begin(), syscalls.end(), SYS_epoll_pwait), syscalls.end());
+#if defined(__x86_64__)
     EXPECT_NE(std::find(syscalls.begin(), syscalls.end(), SYS_arch_prctl), syscalls.end());
+#endif
 }
 
 /**
@@ -107,7 +110,13 @@ TEST(SeccompFilterTest, unit_SeccompFilter_ProgramStructure) {
 
     // Second instruction: check architecture (BPF_JMP | BPF_JEQ | BPF_K).
     EXPECT_EQ(prog[1].code, static_cast<unsigned short>(BPF_JMP | BPF_JEQ | BPF_K));
+#if defined(__x86_64__)
     EXPECT_EQ(prog[1].k, static_cast<unsigned int>(AUDIT_ARCH_X86_64));
+#elif defined(__aarch64__)
+    EXPECT_EQ(prog[1].k, static_cast<unsigned int>(AUDIT_ARCH_AARCH64));
+#else
+    FAIL() << "no expected audit architecture for this build";
+#endif
 
     // Third instruction: kill for wrong architecture.
     EXPECT_EQ(prog[2].code, static_cast<unsigned short>(BPF_RET | BPF_K));

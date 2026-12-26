@@ -3,10 +3,8 @@
 // These bindings wrap the C interface declared in coffin.h, converting
 // C error codes to Go errors and providing Go-idiomatic types.
 //
-// Build constraint: requires libcoffin.a to be built and available,
-// and the "cgo_coffin" build tag to be set. Since libcoffin is built
-// with Clang/libc++ which embeds ELF linker option sections, the Go
-// toolchain also requires CGO_LDFLAGS_ALLOW='.*'.
+// Build constraint: requires the "cgo_coffin" build tag, Clang with libc++,
+// and libcoffin.a in build/libcoffin, where "go run ./tools build" puts it.
 //
 //go:build cgo_coffin
 
@@ -14,7 +12,7 @@ package coffin
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/../../libcoffin/include
-#cgo LDFLAGS: -L${SRCDIR}/../../libcoffin/build -lcoffin -lc++ -lc++abi -lm
+#cgo LDFLAGS: -L${SRCDIR}/../../build/libcoffin -lcoffin -lc++ -lc++abi -lm
 #include "coffin/coffin.h"
 #include <stdlib.h>
 */
