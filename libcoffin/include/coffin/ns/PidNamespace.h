@@ -57,10 +57,10 @@ public:
     [[nodiscard]] bool isSetUp() const noexcept;
 
 private:
-    bool is_set_up_ = false; ///< Whether setup() has been called.
+    bool is_set_up_ = false;  ///< Whether setup() has been called.
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_PIDNAMESPACE_H
+#endif  // __linux__
+#endif  // COFFIN_NS_PIDNAMESPACE_H

@@ -10,25 +10,28 @@
  * with GTEST_SKIP().
  */
 
+#include <stdlib.h>
+#include <string>
+#include <sys/types.h>
 #ifdef __linux__
 
-#include "coffin/ns/NamespaceManager.h"
-#include "coffin/ns/UserNamespace.h"
-#include "coffin/ns/MountNamespace.h"
-#include "coffin/ns/PidNamespace.h"
-#include "coffin/ns/IpcNamespace.h"
-#include "coffin/ns/UtsNamespace.h"
-#include "coffin/ns/CgroupNamespace.h"
-#include "coffin/ns/NetworkNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
-#include <filesystem>
-#include <fstream>
+#include "coffin/ns/CgroupNamespace.h"
+#include "coffin/ns/IpcNamespace.h"
+#include "coffin/ns/MountNamespace.h"
+#include "coffin/ns/NamespaceManager.h"
+#include "coffin/ns/NetworkNamespace.h"
+#include "coffin/ns/PidNamespace.h"
+#include "coffin/ns/UserNamespace.h"
+#include "coffin/ns/UtsNamespace.h"
+
 #include <cerrno>
 #include <cstring>
+#include <filesystem>
+#include <gtest/gtest.h>
 #include <sched.h>
-#include <unistd.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 namespace {
 
@@ -47,9 +50,7 @@ public:
         std::filesystem::create_directories(path_ / "tmp");
     }
 
-    ~TempRootfs() {
-        std::filesystem::remove_all(path_);
-    }
+    ~TempRootfs() { std::filesystem::remove_all(path_); }
 
     TempRootfs(const TempRootfs&) = delete;
     TempRootfs& operator=(const TempRootfs&) = delete;
@@ -62,7 +63,7 @@ private:
     std::filesystem::path path_;
 };
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name E2eNamespacesTest
@@ -76,7 +77,7 @@ class E2eNamespacesTest : public ::testing::Test {};
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_UserNamespaceSetup) {
     // Fork a child to test namespace creation without affecting the test process.
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0) << "fork failed: " << std::strerror(errno);
 
     if (pid == 0) {
@@ -98,7 +99,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_UserNamespaceSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (user namespace unshare blocked)";
     }
@@ -110,7 +111,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_UserNamespaceSetup) {
  * @brief Test PID namespace creation via PidNamespace.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_PidNamespaceSetup) {
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0) << "fork failed: " << std::strerror(errno);
 
     if (pid == 0) {
@@ -134,7 +135,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_PidNamespaceSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (PID namespace unshare blocked)";
     }
@@ -146,7 +147,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_PidNamespaceSetup) {
  * @brief Test IPC namespace creation via IpcNamespace.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_IpcNamespaceSetup) {
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -163,7 +164,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_IpcNamespaceSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (IPC namespace unshare blocked)";
     }
@@ -175,7 +176,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_IpcNamespaceSetup) {
  * @brief Test UTS namespace creation and hostname setting via UtsNamespace.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_UtsNamespaceSetup) {
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -203,7 +204,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_UtsNamespaceSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (UTS namespace unshare blocked)";
     }
@@ -215,7 +216,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_UtsNamespaceSetup) {
  * @brief Test cgroup namespace creation via CgroupNamespace.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_CgroupNamespaceSetup) {
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -232,7 +233,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_CgroupNamespaceSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (cgroup namespace unshare blocked)";
     }
@@ -244,7 +245,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_CgroupNamespaceSetup) {
  * @brief Test network namespace creation via NetworkNamespace.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_NetworkNamespaceSetup) {
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -261,7 +262,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_NetworkNamespaceSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (network namespace unshare blocked)";
     }
@@ -273,9 +274,9 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_NetworkNamespaceSetup) {
  * @brief Test mount namespace creation via MountNamespace.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_MountNamespaceSetup) {
-    TempRootfs rootfs("mount");
+    TempRootfs const rootfs("mount");
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -292,7 +293,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_MountNamespaceSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (mount namespace blocked)";
     }
@@ -304,9 +305,9 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_MountNamespaceSetup) {
  * @brief Test NamespaceManager.setup() which creates all namespaces in order.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_NamespaceManagerFullSetup) {
-    TempRootfs rootfs("mgr_full");
+    TempRootfs const rootfs("mgr_full");
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -323,7 +324,7 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_NamespaceManagerFullSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (namespace setup blocked)";
     }
@@ -335,9 +336,9 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_NamespaceManagerFullSetup) {
  * @brief Test that NamespaceManager RAII cleanup works on destruction.
  */
 TEST_F(E2eNamespacesTest, e2e_Namespaces_RAIICleanup) {
-    TempRootfs rootfs("raii");
+    TempRootfs const rootfs("raii");
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -361,11 +362,11 @@ TEST_F(E2eNamespacesTest, e2e_Namespaces_RAIICleanup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment";
     }
     EXPECT_EQ(exit_code, 0);
 }
 
-#endif // __linux__
+#endif  // __linux__

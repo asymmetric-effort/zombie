@@ -5,8 +5,9 @@
 
 #ifdef __linux__
 
-#include "coffin/ns/UtsNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include "coffin/ns/UtsNamespace.h"
+
 #include <gtest/gtest.h>
 #include <sched.h>
 #include <unistd.h>
@@ -16,7 +17,7 @@
  * @brief Verify that UtsNamespace defaults to an empty hostname.
  */
 TEST(UtsNamespaceTest, unit_UtsNamespace_DefaultHostname) {
-    coffin::ns::UtsNamespace ns;
+    coffin::ns::UtsNamespace const ns;
     EXPECT_TRUE(ns.hostname().empty());
     EXPECT_FALSE(ns.isSetUp());
 }
@@ -26,7 +27,7 @@ TEST(UtsNamespaceTest, unit_UtsNamespace_DefaultHostname) {
  * @brief Verify that UtsNamespace stores the custom hostname.
  */
 TEST(UtsNamespaceTest, unit_UtsNamespace_CustomHostname) {
-    coffin::ns::UtsNamespace ns("test-container");
+    coffin::ns::UtsNamespace const ns("test-container");
     EXPECT_EQ(ns.hostname(), "test-container");
     EXPECT_FALSE(ns.isSetUp());
 }
@@ -53,4 +54,4 @@ TEST(UtsNamespaceTest, unit_UtsNamespace_Setup) {
         ::testing::ExitedWithCode(0), "");
 }
 
-#endif // __linux__
+#endif  // __linux__

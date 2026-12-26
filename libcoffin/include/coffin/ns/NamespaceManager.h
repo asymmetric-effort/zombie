@@ -10,13 +10,13 @@
 
 #ifdef __linux__
 
-#include "coffin/ns/UserNamespace.h"
-#include "coffin/ns/MountNamespace.h"
-#include "coffin/ns/PidNamespace.h"
-#include "coffin/ns/IpcNamespace.h"
-#include "coffin/ns/UtsNamespace.h"
 #include "coffin/ns/CgroupNamespace.h"
+#include "coffin/ns/IpcNamespace.h"
+#include "coffin/ns/MountNamespace.h"
 #include "coffin/ns/NetworkNamespace.h"
+#include "coffin/ns/PidNamespace.h"
+#include "coffin/ns/UserNamespace.h"
+#include "coffin/ns/UtsNamespace.h"
 
 #include <filesystem>
 #include <memory>
@@ -41,7 +41,14 @@ public:
      * @param rootfs Path to the container root filesystem.
      * @param hostname Hostname for the container.
      */
-    NamespaceManager(std::filesystem::path rootfs, std::string hostname = "coffin");
+    NamespaceManager(std::filesystem::path rootfs, std::string hostname);
+
+    /**
+     * @name NamespaceManager
+     * @brief Construct a NamespaceManager with the hostname "coffin".
+     * @param rootfs Path to the container root filesystem.
+     */
+    explicit NamespaceManager(std::filesystem::path rootfs);
 
     /**
      * @name ~NamespaceManager
@@ -69,13 +76,9 @@ public:
     /**
      * @name addBindMount
      * @brief Add a bind mount to be set up during mount namespace setup.
-     * @param source Host path.
-     * @param target Container-relative target path.
-     * @param read_only Whether to mount read-only.
+     * @param mount The bind mount.
      */
-    void addBindMount(const std::filesystem::path& source,
-                      const std::filesystem::path& target,
-                      bool read_only = false);
+    void addBindMount(BindMount mount);
 
     /**
      * @name isSetUp
@@ -113,17 +116,17 @@ public:
     [[nodiscard]] const UtsNamespace& utsNamespace() const noexcept;
 
 private:
-    UserNamespace user_ns_;           ///< User namespace.
-    MountNamespace mount_ns_;         ///< Mount namespace.
-    PidNamespace pid_ns_;             ///< PID namespace.
-    IpcNamespace ipc_ns_;             ///< IPC namespace.
-    UtsNamespace uts_ns_;             ///< UTS namespace.
-    CgroupNamespace cgroup_ns_;       ///< Cgroup namespace.
-    NetworkNamespace network_ns_;     ///< Network namespace.
-    bool is_set_up_ = false;          ///< Whether setup() has been called.
+    UserNamespace user_ns_;        ///< User namespace.
+    MountNamespace mount_ns_;      ///< Mount namespace.
+    PidNamespace pid_ns_;          ///< PID namespace.
+    IpcNamespace ipc_ns_;          ///< IPC namespace.
+    UtsNamespace uts_ns_;          ///< UTS namespace.
+    CgroupNamespace cgroup_ns_;    ///< Cgroup namespace.
+    NetworkNamespace network_ns_;  ///< Network namespace.
+    bool is_set_up_ = false;       ///< Whether setup() has been called.
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_NAMESPACEMANAGER_H
+#endif  // __linux__
+#endif  // COFFIN_NS_NAMESPACEMANAGER_H

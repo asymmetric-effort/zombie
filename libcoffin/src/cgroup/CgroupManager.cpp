@@ -5,31 +5,40 @@
  * @brief Cgroup v2 resource limit management implementation.
  */
 
+#include <cstdint>
+#include <filesystem>
+#include <ios>
+#include <ostream>
+#include <string>
+#include <system_error>
 #ifdef __linux__
 
 #include "coffin/cgroup/CgroupManager.h"
-#include "coffin/common/exceptions/CoffinException.h"
 
 #include <cerrno>
 #include <cstring>
 #include <fstream>
+#include <linux/magic.h>
 #include <sstream>
 #include <sys/stat.h>
 #include <sys/statfs.h>
+#include <sys/types.h>
 #include <utility>
-
-/// @brief Magic number for cgroup2 filesystem (from linux/magic.h).
-#ifndef CGROUP2_SUPER_MAGIC
-#define CGROUP2_SUPER_MAGIC 0x63677270
-#endif
 
 namespace coffin::cgroup {
 
-/// @brief Base path for the unified cgroup v2 hierarchy.
-static const std::filesystem::path kCgroupBase = "/sys/fs/cgroup";
+namespace {
 
-/// @brief Subdirectory under the cgroup base for coffin containers.
-static const std::string kCoffinPrefix = "coffin";
+/// @brief Base path for the unified cgroup v2 hierarchy.
+constexpr const char* kCgroupBase = "/sys/fs/cgroup";
+
+/// @brief Path of the parent of the cgroups of all containers.
+constexpr const char* kCoffinParent = "/sys/fs/cgroup/coffin";
+
+/// @brief Mode of a new cgroup directory.
+constexpr mode_t kDirectoryMode = 0755;
+
+}  // namespace
 
 /**
  * @name CgroupManager
@@ -37,8 +46,7 @@ static const std::string kCoffinPrefix = "coffin";
  * @param container_id Unique container identifier used as the cgroup name.
  */
 CgroupManager::CgroupManager(std::string container_id)
-    : container_id_(std::move(container_id))
-    , cgroup_path_(kCgroupBase / kCoffinPrefix / container_id_) {}
+    : container_id_(std::move(container_id)), cgroup_path_(std::filesystem::path(kCoffinParent) / container_id_) {}
 
 /**
  * @name ~CgroupManager
@@ -48,8 +56,8 @@ CgroupManager::~CgroupManager() {
     if (created_ && std::filesystem::exists(cgroup_path_)) {
         // Remove the cgroup directory. This requires the cgroup to have no
         // processes. Errors are silently ignored during destruction.
-        std::error_code ec;
-        std::filesystem::remove(cgroup_path_, ec);
+        std::error_code error;
+        std::filesystem::remove(cgroup_path_, error);
     }
 }
 
@@ -59,10 +67,10 @@ CgroupManager::~CgroupManager() {
  * @param other Source CgroupManager.
  */
 CgroupManager::CgroupManager(CgroupManager&& other) noexcept
-    : container_id_(std::move(other.container_id_))
-    , cgroup_path_(std::move(other.cgroup_path_))
-    , available_(other.available_)
-    , created_(other.created_) {
+    : container_id_(std::move(other.container_id_)),
+      cgroup_path_(std::move(other.cgroup_path_)),
+      available_(other.available_),
+      created_(other.created_) {
     other.available_ = false;
     other.created_ = false;
 }
@@ -77,8 +85,8 @@ CgroupManager& CgroupManager::operator=(CgroupManager&& other) noexcept {
     if (this != &other) {
         // Clean up current cgroup if we created it.
         if (created_ && std::filesystem::exists(cgroup_path_)) {
-            std::error_code ec;
-            std::filesystem::remove(cgroup_path_, ec);
+            std::error_code error;
+            std::filesystem::remove(cgroup_path_, error);
         }
         container_id_ = std::move(other.container_id_);
         cgroup_path_ = std::move(other.cgroup_path_);
@@ -107,10 +115,9 @@ bool CgroupManager::setup() {
     enableControllers(kCgroupBase);
 
     // Create the coffin parent directory if it does not exist.
-    std::error_code ec;
-    auto parent = kCgroupBase / kCoffinPrefix;
+    std::filesystem::path const parent = kCoffinParent;
     if (!std::filesystem::exists(parent)) {
-        if (::mkdir(parent.c_str(), 0755) != 0) {
+        if (::mkdir(parent.c_str(), kDirectoryMode) != 0) {
             if (errno != EEXIST) {
                 return false;
             }
@@ -122,7 +129,7 @@ bool CgroupManager::setup() {
     enableControllers(parent);
 
     // Create the container-specific cgroup directory.
-    if (::mkdir(cgroup_path_.c_str(), 0755) != 0) {
+    if (::mkdir(cgroup_path_.c_str(), kDirectoryMode) != 0) {
         if (errno != EEXIST) {
             return false;
         }
@@ -155,9 +162,7 @@ void CgroupManager::enableControllers(const std::filesystem::path& path) {
  * @brief Check whether cgroup v2 is available and the cgroup was created.
  * @return True if the cgroup is active and usable.
  */
-bool CgroupManager::isAvailable() const noexcept {
-    return available_;
-}
+bool CgroupManager::isAvailable() const noexcept { return available_; }
 
 /**
  * @name setMemoryLimit
@@ -165,26 +170,25 @@ bool CgroupManager::isAvailable() const noexcept {
  * @param bytes Maximum memory in bytes. Use 0 for "max" (unlimited).
  * @return True if the limit was set, false on failure.
  */
-bool CgroupManager::setMemoryLimit(std::uint64_t bytes) {
+bool CgroupManager::setMemoryLimit(std::uint64_t bytes) const {
     if (!available_) {
         return false;
     }
-    std::string value = (bytes == 0) ? "max" : std::to_string(bytes);
+    std::string const value = (bytes == 0) ? "max" : std::to_string(bytes);
     return writeFile("memory.max", value);
 }
 
 /**
  * @name setCpuLimit
  * @brief Set the CPU bandwidth limit (cpu.max).
- * @param quota_usec CPU quota in microseconds per period.
- * @param period_usec CPU period in microseconds (default 100000 = 100ms).
+ * @param limit The limit to set.
  * @return True if the limit was set, false on failure.
  */
-bool CgroupManager::setCpuLimit(std::uint64_t quota_usec, std::uint64_t period_usec) {
+bool CgroupManager::setCpuLimit(const CpuLimit& limit) const {
     if (!available_) {
         return false;
     }
-    std::string value = std::to_string(quota_usec) + " " + std::to_string(period_usec);
+    std::string const value = std::to_string(limit.quota_usec) + " " + std::to_string(limit.period_usec);
     return writeFile("cpu.max", value);
 }
 
@@ -197,7 +201,7 @@ std::uint64_t CgroupManager::memoryUsage() const {
     if (!available_) {
         return 0;
     }
-    std::string content = readFile("memory.current");
+    std::string const content = readFile("memory.current");
     if (content.empty()) {
         return 0;
     }
@@ -218,7 +222,7 @@ CpuStats CgroupManager::cpuStats() const {
     if (!available_) {
         return stats;
     }
-    std::string content = readFile("cpu.stat");
+    std::string const content = readFile("cpu.stat");
     if (content.empty()) {
         return stats;
     }
@@ -242,9 +246,7 @@ CpuStats CgroupManager::cpuStats() const {
  * @brief Return the filesystem path of the cgroup directory.
  * @return Path to the cgroup directory.
  */
-const std::filesystem::path& CgroupManager::cgroupPath() const noexcept {
-    return cgroup_path_;
-}
+const std::filesystem::path& CgroupManager::cgroupPath() const noexcept { return cgroup_path_; }
 
 /**
  * @name isCgroupV2Available
@@ -253,7 +255,7 @@ const std::filesystem::path& CgroupManager::cgroupPath() const noexcept {
  */
 bool CgroupManager::isCgroupV2Available() {
     struct statfs buf{};
-    if (::statfs(kCgroupBase.c_str(), &buf) != 0) {
+    if (::statfs(kCgroupBase, &buf) != 0) {
         return false;
     }
     return buf.f_type == CGROUP2_SUPER_MAGIC;
@@ -266,7 +268,7 @@ bool CgroupManager::isCgroupV2Available() {
  * @param value Value to write.
  * @return True on success, false on failure.
  */
-bool CgroupManager::writeFile(const std::string& filename, const std::string& value) const {
+bool CgroupManager::writeFile(const std::filesystem::path& filename, const std::string& value) const {
     auto path = cgroup_path_ / filename;
     std::ofstream file(path);
     if (!file.is_open()) {
@@ -301,6 +303,6 @@ std::string CgroupManager::readFile(const std::string& filename) const {
     return content;
 }
 
-} // namespace coffin::cgroup
+}  // namespace coffin::cgroup
 
-#endif // __linux__
+#endif  // __linux__

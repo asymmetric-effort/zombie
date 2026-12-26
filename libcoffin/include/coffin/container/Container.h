@@ -10,11 +10,12 @@
 
 #include "coffin/oci/Bundle.h"
 #ifdef __linux__
-#include "coffin/ns/NamespaceManager.h"
 #include "coffin/cgroup/CgroupManager.h"
+#include "coffin/ns/NamespaceManager.h"
 #include "coffin/security/Capabilities.h"
 #include "coffin/security/SeccompFilter.h"
 #endif
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <sys/types.h>
@@ -25,10 +26,10 @@ namespace coffin::container {
  * @name ContainerState
  * @brief Enumerates the possible lifecycle states of a container.
  */
-enum class ContainerState {
-    Created, ///< Container has been created but not started.
-    Running, ///< Container is running.
-    Stopped  ///< Container has been stopped.
+enum class ContainerState : std::uint8_t {
+    Created,  ///< Container has been created but not started.
+    Running,  ///< Container is running.
+    Stopped   ///< Container has been stopped.
 };
 
 /**
@@ -52,10 +53,10 @@ public:
     /**
      * @name Container
      * @brief Construct a container from an ID and an OCI bundle.
-     * @param id Unique container identifier.
+     * @param container_id Unique container identifier.
      * @param bundle The OCI bundle for this container.
      */
-    Container(std::string id, oci::Bundle bundle);
+    Container(std::string container_id, oci::Bundle bundle);
 
     /**
      * @name ~Container
@@ -119,18 +120,18 @@ public:
     [[nodiscard]] pid_t pid() const noexcept;
 
 private:
-    std::string id_;         ///< Unique container identifier.
-    ContainerState state_;   ///< Current lifecycle state.
-    oci::Bundle bundle_;     ///< OCI bundle for this container.
-    pid_t pid_ = 0;          ///< PID of the container's init process.
+    std::string id_;                                 ///< Unique container identifier.
+    ContainerState state_{ContainerState::Created};  ///< Current lifecycle state.
+    oci::Bundle bundle_;                             ///< OCI bundle for this container.
+    pid_t pid_ = 0;                                  ///< PID of the container's init process.
 #ifdef __linux__
-    std::unique_ptr<ns::NamespaceManager> ns_manager_; ///< Namespace manager for this container.
-    std::unique_ptr<cgroup::CgroupManager> cgroup_manager_; ///< Cgroup resource limits.
-    security::Capabilities capabilities_;    ///< Capability dropping.
-    security::SeccompFilter seccomp_filter_; ///< Seccomp BPF filter.
+    std::unique_ptr<ns::NamespaceManager> ns_manager_;       ///< Namespace manager for this container.
+    std::unique_ptr<cgroup::CgroupManager> cgroup_manager_;  ///< Cgroup resource limits.
+    security::Capabilities capabilities_;                    ///< Capability dropping.
+    security::SeccompFilter seccomp_filter_;                 ///< Seccomp BPF filter.
 #endif
 };
 
-} // namespace coffin::container
+}  // namespace coffin::container
 
-#endif // COFFIN_CONTAINER_CONTAINER_H
+#endif  // COFFIN_CONTAINER_CONTAINER_H

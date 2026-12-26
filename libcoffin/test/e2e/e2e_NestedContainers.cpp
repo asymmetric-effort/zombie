@@ -10,19 +10,22 @@
  * seccomp profile are detected and skipped.
  */
 
+#include <stdlib.h>
+#include <string>
+#include <time.h>
 #ifdef __linux__
 
 #include "coffin/coffin.h"
 #include "coffin/container/ContainerManager.h"
-#include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
-#include <filesystem>
-#include <fstream>
+
 #include <cerrno>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
 #include <sched.h>
-#include <unistd.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 namespace {
 
@@ -40,9 +43,7 @@ public:
         std::filesystem::create_directories(path_ / "rootfs");
     }
 
-    ~TempBundleDir() {
-        std::filesystem::remove_all(path_);
-    }
+    ~TempBundleDir() { std::filesystem::remove_all(path_); }
 
     TempBundleDir(const TempBundleDir&) = delete;
     TempBundleDir& operator=(const TempBundleDir&) = delete;
@@ -55,7 +56,7 @@ private:
     std::filesystem::path path_;
 };
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name E2eNestedContainersTest
@@ -68,9 +69,9 @@ class E2eNestedContainersTest : public ::testing::Test {};
  * @brief Create an outer container via the C interface and verify its lifecycle.
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_OuterContainerLifecycle) {
-    TempBundleDir dir("outer_lc");
+    TempBundleDir const dir("outer_lc");
 
-    int rc = coffin_create("nested-outer-1", dir.path().c_str());
+    int const rc = coffin_create("nested-outer-1", dir.path().c_str());
     ASSERT_EQ(rc, COFFIN_OK);
 
     char buf[256] = {};
@@ -89,15 +90,15 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_OuterContainerLifecycle) {
  * @brief Create an inner container inside a child process simulating a nested scenario.
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerContainerInChildProcess) {
-    TempBundleDir dir("inner_child");
+    TempBundleDir const dir("inner_child");
     auto bundle_path = dir.path().string();
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0) << "fork failed: " << std::strerror(errno);
 
     if (pid == 0) {
         // Attempt to enter a new user namespace (simulating nested container env).
-        bool in_namespace = (::unshare(CLONE_NEWUSER) == 0);
+        bool const in_namespace = (::unshare(CLONE_NEWUSER) == 0);
         if (!in_namespace && errno == EPERM) {
             // Cannot create namespace - still test the ContainerManager in child.
         }
@@ -142,8 +143,8 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerContainerInChildProces
  * @brief Create outer container, then inner container in child, delete both.
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerOuterSequence) {
-    TempBundleDir outer_dir("seq_outer");
-    TempBundleDir inner_dir("seq_inner");
+    TempBundleDir const outer_dir("seq_outer");
+    TempBundleDir const inner_dir("seq_inner");
     auto inner_path = inner_dir.path().string();
 
     // Create outer container.
@@ -151,7 +152,7 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerOuterSequence) {
     ASSERT_EQ(coffin_start("nested-seq-outer"), COFFIN_OK);
 
     // Create inner container in child process.
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -192,10 +193,10 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_InnerOuterSequence) {
  * @brief Verify no containers remain after creating and deleting nested containers.
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NoResourceLeaks) {
-    TempBundleDir dir("leak_check");
+    TempBundleDir const dir("leak_check");
     auto bundle_path = dir.path().string();
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -236,10 +237,10 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NoResourceLeaks) {
  * @brief Attempt full namespace-based nesting (skip if blocked by Docker).
  */
 TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NamespaceNestedAttempt) {
-    TempBundleDir dir("ns_nested");
+    TempBundleDir const dir("ns_nested");
     auto bundle_path = dir.path().string();
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -262,11 +263,11 @@ TEST_F(E2eNestedContainersTest, e2e_NestedContainers_NamespaceNestedAttempt) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (namespace nesting blocked)";
     }
     EXPECT_EQ(exit_code, 0);
 }
 
-#endif // __linux__
+#endif  // __linux__

@@ -6,11 +6,18 @@
  */
 
 #include "coffin/container/Container.h"
+
+#include "coffin/cgroup/CgroupManager.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include "coffin/common/exceptions/SystemException.h"
+#include "coffin/ns/NamespaceManager.h"
+#include "coffin/oci/Bundle.h"
+
 #include <cerrno>
-#include <cstring>
+#include <csignal>
+#include <sys/types.h>
 #include <memory>
-#include <signal.h>
+#include <string>
 #include <utility>
 
 namespace coffin::container {
@@ -23,9 +30,12 @@ namespace coffin::container {
  */
 const char* stateToString(ContainerState state) noexcept {
     switch (state) {
-        case ContainerState::Created: return "created";
-        case ContainerState::Running: return "running";
-        case ContainerState::Stopped: return "stopped";
+        case ContainerState::Created:
+            return "created";
+        case ContainerState::Running:
+            return "running";
+        case ContainerState::Stopped:
+            return "stopped";
     }
     return "unknown";
 }
@@ -33,17 +43,15 @@ const char* stateToString(ContainerState state) noexcept {
 /**
  * @name Container
  * @brief Construct a container from an ID and an OCI bundle.
- * @param id Unique container identifier.
+ * @param container_id Unique container identifier.
  * @param bundle The OCI bundle for this container.
  */
-Container::Container(std::string id, oci::Bundle bundle)
-    : id_(std::move(id))
-    , state_(ContainerState::Created)
-    , bundle_(std::move(bundle))
-    , pid_(0)
+Container::Container(std::string container_id, oci::Bundle bundle)
+    : id_(std::move(container_id)),
+      bundle_(std::move(bundle)),
 #ifdef __linux__
-    , ns_manager_(std::make_unique<ns::NamespaceManager>(bundle_.rootfsPath(), id_))
-    , cgroup_manager_(std::make_unique<cgroup::CgroupManager>(id_))
+      ns_manager_(std::make_unique<ns::NamespaceManager>(bundle_.rootfsPath(), id_)),
+      cgroup_manager_(std::make_unique<cgroup::CgroupManager>(id_))
 #endif
 {
 #ifdef __linux__
@@ -58,27 +66,21 @@ Container::Container(std::string id, oci::Bundle bundle)
  * @brief Return the container identifier.
  * @return Container identifier string.
  */
-const std::string& Container::id() const noexcept {
-    return id_;
-}
+const std::string& Container::id() const noexcept { return id_; }
 
 /**
  * @name state
  * @brief Return the current container state.
  * @return Current ContainerState.
  */
-ContainerState Container::state() const noexcept {
-    return state_;
-}
+ContainerState Container::state() const noexcept { return state_; }
 
 /**
  * @name bundle
  * @brief Return a const reference to the OCI bundle.
  * @return Const reference to the OCI bundle.
  */
-const oci::Bundle& Container::bundle() const noexcept {
-    return bundle_;
-}
+const oci::Bundle& Container::bundle() const noexcept { return bundle_; }
 
 /**
  * @name start
@@ -131,9 +133,8 @@ void Container::kill(int signal) {
     if (pid_ > 0) {
         if (::kill(pid_, signal) != 0) {
             if (errno != ESRCH) {
-                throw CoffinException("failed to send signal " + std::to_string(signal)
-                                    + " to container " + id_ + ": "
-                                    + std::string(std::strerror(errno)));
+                throw SystemException("failed to send signal " + std::to_string(signal) + " to container " + id_,
+                                      errno);
             }
             // ESRCH means the process already exited; treat as success.
         }
@@ -146,8 +147,6 @@ void Container::kill(int signal) {
  * @brief Return the PID of the container's init process.
  * @return Process ID, or 0 if no process is running.
  */
-pid_t Container::pid() const noexcept {
-    return pid_;
-}
+pid_t Container::pid() const noexcept { return pid_; }
 
-} // namespace coffin::container
+}  // namespace coffin::container

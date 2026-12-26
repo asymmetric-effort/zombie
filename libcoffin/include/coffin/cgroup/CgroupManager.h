@@ -21,9 +21,21 @@ namespace coffin::cgroup {
  * @brief CPU usage statistics read from cpu.stat.
  */
 struct CpuStats {
-    std::uint64_t usage_usec = 0;  ///< Total CPU usage in microseconds.
-    std::uint64_t user_usec = 0;   ///< User-space CPU usage in microseconds.
-    std::uint64_t system_usec = 0; ///< Kernel-space CPU usage in microseconds.
+    std::uint64_t usage_usec = 0;   ///< Total CPU usage in microseconds.
+    std::uint64_t user_usec = 0;    ///< User-space CPU usage in microseconds.
+    std::uint64_t system_usec = 0;  ///< Kernel-space CPU usage in microseconds.
+};
+
+/// @brief Default period of a CPU limit in microseconds, as in the kernel.
+inline constexpr std::uint64_t kDefaultCpuPeriodUsec = 100000;
+
+/**
+ * @name CpuLimit
+ * @brief The CPU time that a container can use in each period.
+ */
+struct CpuLimit {
+    std::uint64_t quota_usec = 0;                       ///< CPU time in microseconds.
+    std::uint64_t period_usec = kDefaultCpuPeriodUsec;  ///< Length of the period in microseconds.
 };
 
 /**
@@ -54,8 +66,8 @@ public:
 
     CgroupManager(const CgroupManager&) = delete;
     CgroupManager& operator=(const CgroupManager&) = delete;
-    CgroupManager(CgroupManager&&) noexcept;
-    CgroupManager& operator=(CgroupManager&&) noexcept;
+    CgroupManager(CgroupManager&& other) noexcept;
+    CgroupManager& operator=(CgroupManager&& other) noexcept;
 
     /**
      * @name setup
@@ -78,16 +90,15 @@ public:
      * @param bytes Maximum memory in bytes. Use 0 for "max" (unlimited).
      * @return True if the limit was set, false on failure.
      */
-    bool setMemoryLimit(std::uint64_t bytes);
+    [[nodiscard]] bool setMemoryLimit(std::uint64_t bytes) const;
 
     /**
      * @name setCpuLimit
      * @brief Set the CPU bandwidth limit (cpu.max).
-     * @param quota_usec CPU quota in microseconds per period.
-     * @param period_usec CPU period in microseconds (default 100000 = 100ms).
+     * @param limit The limit to set.
      * @return True if the limit was set, false on failure.
      */
-    bool setCpuLimit(std::uint64_t quota_usec, std::uint64_t period_usec = 100000);
+    [[nodiscard]] bool setCpuLimit(const CpuLimit& limit) const;
 
     /**
      * @name memoryUsage
@@ -125,7 +136,7 @@ private:
      * @param value Value to write.
      * @return True on success, false on failure.
      */
-    bool writeFile(const std::string& filename, const std::string& value) const;
+    [[nodiscard]] bool writeFile(const std::filesystem::path& filename, const std::string& value) const;
 
     /**
      * @name enableControllers
@@ -142,13 +153,13 @@ private:
      */
     [[nodiscard]] std::string readFile(const std::string& filename) const;
 
-    std::string container_id_;        ///< Container identifier.
-    std::filesystem::path cgroup_path_; ///< Path to the cgroup directory.
-    bool available_ = false;          ///< Whether the cgroup is active.
-    bool created_ = false;            ///< Whether we created the directory (for cleanup).
+    std::string container_id_;           ///< Container identifier.
+    std::filesystem::path cgroup_path_;  ///< Path to the cgroup directory.
+    bool available_ = false;             ///< Whether the cgroup is active.
+    bool created_ = false;               ///< Whether we created the directory (for cleanup).
 };
 
-} // namespace coffin::cgroup
+}  // namespace coffin::cgroup
 
-#endif // __linux__
-#endif // COFFIN_CGROUP_CGROUPMANAGER_H
+#endif  // __linux__
+#endif  // COFFIN_CGROUP_CGROUPMANAGER_H

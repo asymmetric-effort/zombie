@@ -54,7 +54,7 @@ public:
      * @return True if all capabilities were dropped (or were already absent),
      *         false if a critical error occurred.
      */
-    bool dropAll();
+    static bool dropAll();
 
     /**
      * @name setNoNewPrivs
@@ -65,7 +65,7 @@ public:
      *
      * @return True on success, false on failure.
      */
-    bool setNoNewPrivs();
+    static bool setNoNewPrivs();
 
     /**
      * @name apply
@@ -75,7 +75,7 @@ public:
      *
      * @throws coffin::CoffinException if either operation fails critically.
      */
-    void apply();
+    static void apply();
 
     /**
      * @name isNoNewPrivsSet
@@ -92,7 +92,7 @@ public:
     [[nodiscard]] static int lastCapability();
 };
 
-} // namespace coffin::security
+}  // namespace coffin::security
 
-#endif // __linux__
-#endif // COFFIN_SECURITY_CAPABILITIES_H
+#endif  // __linux__
+#endif  // COFFIN_SECURITY_CAPABILITIES_H

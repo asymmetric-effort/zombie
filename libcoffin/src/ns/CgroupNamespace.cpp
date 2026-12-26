@@ -5,13 +5,13 @@
  * @brief Cgroup namespace isolation for containers.
  */
 
+#include <string>
 #ifdef __linux__
 
+#include "coffin/common/exceptions/SystemException.h"
 #include "coffin/ns/CgroupNamespace.h"
-#include "coffin/common/exceptions/CoffinException.h"
 
 #include <cerrno>
-#include <cstring>
 #include <sched.h>
 
 namespace coffin::ns {
@@ -23,8 +23,7 @@ namespace coffin::ns {
  */
 void CgroupNamespace::setup() {
     if (::unshare(CLONE_NEWCGROUP) != 0) {
-        throw CoffinException("unshare(CLONE_NEWCGROUP) failed: "
-                            + std::string(std::strerror(errno)));
+        throw SystemException("unshare(CLONE_NEWCGROUP) failed", errno);
     }
     is_set_up_ = true;
 }
@@ -34,10 +33,8 @@ void CgroupNamespace::setup() {
  * @brief Check whether setup() has been successfully called.
  * @return True if the cgroup namespace has been set up.
  */
-bool CgroupNamespace::isSetUp() const noexcept {
-    return is_set_up_;
-}
+bool CgroupNamespace::isSetUp() const noexcept { return is_set_up_; }
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
+#endif  // __linux__

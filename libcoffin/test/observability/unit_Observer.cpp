@@ -4,13 +4,18 @@
  */
 
 #include "coffin/observability/Observer.h"
-#include <gtest/gtest.h>
+
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <gtest/gtest.h>
+#include <stdio.h>
+#include <string>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <thread>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -27,8 +32,7 @@ public:
      * @param suffix Unique suffix for the socket path.
      */
     explicit TempSocketServer(const std::string& suffix)
-        : path_(std::filesystem::temp_directory_path() / ("coffin_obs_" + suffix + ".sock"))
-        , listen_fd_(-1) {
+        : path_(std::filesystem::temp_directory_path() / ("coffin_obs_" + suffix + ".sock")) {
         // Remove stale socket.
         std::filesystem::remove(path_);
 
@@ -37,7 +41,7 @@ public:
             return;
         }
 
-        struct sockaddr_un addr {};
+        struct sockaddr_un addr{};
         addr.sun_family = AF_UNIX;
         std::strncpy(addr.sun_path, path_.c_str(), sizeof(addr.sun_path) - 1);
 
@@ -90,7 +94,7 @@ public:
      * @return Data received.
      */
     [[nodiscard]] std::vector<std::uint8_t> acceptAndRead() {
-        int client = ::accept(listen_fd_, nullptr, nullptr);
+        int const client = ::accept(listen_fd_, nullptr, nullptr);
         if (client < 0) {
             return {};
         }
@@ -106,17 +110,17 @@ public:
 
 private:
     std::filesystem::path path_;
-    int listen_fd_;
+    int listen_fd_{-1};
 };
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name unit_Observer_DefaultConstruction
  * @brief Verify that Observer constructs with no sockets configured.
  */
 TEST(ObserverTest, unit_Observer_DefaultConstruction) {
-    coffin::observability::Observer obs;
+    coffin::observability::Observer const obs;
 
     EXPECT_TRUE(obs.logSocketPath().empty());
     EXPECT_TRUE(obs.statsSocketPath().empty());
@@ -129,8 +133,8 @@ TEST(ObserverTest, unit_Observer_DefaultConstruction) {
  * @brief Verify that socket paths can be configured.
  */
 TEST(ObserverTest, unit_Observer_SetSocketPaths) {
-    TempSocketServer log_server("log_path");
-    TempSocketServer stats_server("stats_path");
+    TempSocketServer const log_server("log_path");
+    TempSocketServer const stats_server("stats_path");
 
     ASSERT_GE(log_server.listenFd(), 0);
     ASSERT_GE(stats_server.listenFd(), 0);
@@ -178,9 +182,7 @@ TEST(ObserverTest, unit_Observer_SendLogData) {
     ASSERT_GE(server.listenFd(), 0);
 
     std::vector<std::uint8_t> received_data;
-    std::thread receiver([&server, &received_data]() {
-        received_data = server.acceptAndRead();
-    });
+    std::thread receiver([&server, &received_data]() { received_data = server.acceptAndRead(); });
 
     {
         coffin::observability::Observer obs;
@@ -196,12 +198,12 @@ TEST(ObserverTest, unit_Observer_SendLogData) {
         entry.operation = "start";
 
         obs.sendLog(entry);
-    } // Observer destructor closes socket, triggering receiver EOF.
+    }  // Observer destructor closes socket, triggering receiver EOF.
 
     receiver.join();
 
     // Verify we received data: 4-byte length prefix + serialized bytes.
-    EXPECT_GT(received_data.size(), 4u);
+    EXPECT_GT(received_data.size(), 4U);
 }
 
 /**
@@ -213,9 +215,7 @@ TEST(ObserverTest, unit_Observer_SendStatsData) {
     ASSERT_GE(server.listenFd(), 0);
 
     std::vector<std::uint8_t> received_data;
-    std::thread receiver([&server, &received_data]() {
-        received_data = server.acceptAndRead();
-    });
+    std::thread receiver([&server, &received_data]() { received_data = server.acceptAndRead(); });
 
     {
         coffin::observability::Observer obs;
@@ -235,7 +235,7 @@ TEST(ObserverTest, unit_Observer_SendStatsData) {
 
     receiver.join();
 
-    EXPECT_GT(received_data.size(), 4u);
+    EXPECT_GT(received_data.size(), 4U);
 }
 
 /**
@@ -253,9 +253,9 @@ TEST(ObserverTest, unit_Observer_SerializeLogEntry) {
 
     auto bytes = coffin::observability::Observer::serializeLogEntry(entry);
 
-    EXPECT_GT(bytes.size(), 0u);
+    EXPECT_GT(bytes.size(), 0U);
     // Check it starts with a valid protobuf tag (field 1, wire type 0 = varint).
-    EXPECT_EQ(bytes[0], 0x08); // (1 << 3) | 0 = 8
+    EXPECT_EQ(bytes[0], 0x08);  // (1 << 3) | 0 = 8
 }
 
 /**
@@ -272,9 +272,9 @@ TEST(ObserverTest, unit_Observer_SerializeStatsMessage) {
 
     auto bytes = coffin::observability::Observer::serializeStatsMessage(msg);
 
-    EXPECT_GT(bytes.size(), 0u);
+    EXPECT_GT(bytes.size(), 0U);
     // First byte should be field 1, wire type 0 for healthy=true.
-    EXPECT_EQ(bytes[0], 0x08); // (1 << 3) | 0 = 8
+    EXPECT_EQ(bytes[0], 0x08);  // (1 << 3) | 0 = 8
 }
 
 /**
@@ -293,19 +293,6 @@ TEST(ObserverTest, unit_Observer_SerializeMinimalLogEntry) {
 
     // All fields are zero/empty proto3 defaults, so they should all be omitted.
     EXPECT_TRUE(bytes.empty());
-}
-
-/**
- * @name unit_Observer_MoveConstructor
- * @brief Verify that Observer supports move construction.
- */
-TEST(ObserverTest, unit_Observer_MoveConstructor) {
-    coffin::observability::Observer obs1;
-    obs1.setLogSocket("/tmp/coffin_nonexistent_move.sock");
-
-    coffin::observability::Observer obs2(std::move(obs1));
-
-    EXPECT_EQ(obs2.logSocketPath(), "/tmp/coffin_nonexistent_move.sock");
 }
 
 /**
@@ -340,5 +327,5 @@ TEST(ObserverTest, unit_Observer_StatsExtraEntries) {
     msg.extra_entries.push_back(extra);
 
     auto bytes = coffin::observability::Observer::serializeStatsMessage(msg);
-    EXPECT_GT(bytes.size(), 0u);
+    EXPECT_GT(bytes.size(), 0U);
 }

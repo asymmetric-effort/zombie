@@ -5,8 +5,9 @@
 
 #ifdef __linux__
 
-#include "coffin/ns/CgroupNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include "coffin/ns/CgroupNamespace.h"
+
 #include <gtest/gtest.h>
 #include <sched.h>
 #include <unistd.h>
@@ -16,7 +17,7 @@
  * @brief Verify that CgroupNamespace starts as not set up.
  */
 TEST(CgroupNamespaceTest, unit_CgroupNamespace_InitialState) {
-    coffin::ns::CgroupNamespace ns;
+    coffin::ns::CgroupNamespace const ns;
     EXPECT_FALSE(ns.isSetUp());
 }
 
@@ -42,4 +43,4 @@ TEST(CgroupNamespaceTest, unit_CgroupNamespace_Setup) {
         ::testing::ExitedWithCode(0), "");
 }
 
-#endif // __linux__
+#endif  // __linux__

@@ -21,6 +21,7 @@ var knownExtensions = map[string]string{
 	".txt":          "plaintext",
 	".clang-format": "yaml",
 	".clang-tidy":   "yaml",
+	".cppcheck":     "plaintext",
 	".h":            "cpp",
 	".hpp":          "cpp",
 	".cpp":          "cpp",

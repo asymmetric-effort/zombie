@@ -5,13 +5,15 @@
  * @brief Orchestrates all Linux namespace creation for a container.
  */
 
+#include <filesystem>
+#include <string>
 #ifdef __linux__
 
+#include "coffin/common/exceptions/SystemException.h"
+#include "coffin/ns/MountNamespace.h"
 #include "coffin/ns/NamespaceManager.h"
-#include "coffin/common/exceptions/CoffinException.h"
 
 #include <cerrno>
-#include <cstring>
 #include <sched.h>
 #include <utility>
 
@@ -24,9 +26,14 @@ namespace coffin::ns {
  * @param hostname Hostname for the container.
  */
 NamespaceManager::NamespaceManager(std::filesystem::path rootfs, std::string hostname)
-    : user_ns_(0)
-    , mount_ns_(std::move(rootfs))
-    , uts_ns_(std::move(hostname)) {}
+    : mount_ns_(std::move(rootfs)), uts_ns_(std::move(hostname)) {}
+
+/**
+ * @name NamespaceManager
+ * @brief Construct a NamespaceManager with the hostname "coffin".
+ * @param rootfs Path to the container root filesystem.
+ */
+NamespaceManager::NamespaceManager(std::filesystem::path rootfs) : NamespaceManager(std::move(rootfs), "coffin") {}
 
 /**
  * @name setup
@@ -43,8 +50,7 @@ void NamespaceManager::setup() {
     // The user namespace is first: it gives a rootless process the privileges
     // that the other namespaces need.
     if (::unshare(CLONE_NEWUSER) != 0) {
-        throw CoffinException("unshare(CLONE_NEWUSER) failed: "
-                            + std::string(std::strerror(errno)));
+        throw SystemException("unshare(CLONE_NEWUSER) failed", errno);
     }
     user_ns_.setup();
     pid_ns_.setup();
@@ -60,61 +66,45 @@ void NamespaceManager::setup() {
 /**
  * @name addBindMount
  * @brief Add a bind mount to be set up during mount namespace setup.
- * @param source Host path.
- * @param target Container-relative target path.
- * @param read_only Whether to mount read-only.
+ * @param mount The bind mount.
  */
-void NamespaceManager::addBindMount(const std::filesystem::path& source,
-                                    const std::filesystem::path& target,
-                                    bool read_only) {
-    mount_ns_.addBindMount(source, target, read_only);
-}
+void NamespaceManager::addBindMount(BindMount mount) { mount_ns_.addBindMount(std::move(mount)); }
 
 /**
  * @name isSetUp
  * @brief Check whether setup() has been successfully called.
  * @return True if the namespace manager has completed setup.
  */
-bool NamespaceManager::isSetUp() const noexcept {
-    return is_set_up_;
-}
+bool NamespaceManager::isSetUp() const noexcept { return is_set_up_; }
 
 /**
  * @name userNamespace
  * @brief Access the user namespace.
  * @return Const reference to the UserNamespace.
  */
-const UserNamespace& NamespaceManager::userNamespace() const noexcept {
-    return user_ns_;
-}
+const UserNamespace& NamespaceManager::userNamespace() const noexcept { return user_ns_; }
 
 /**
  * @name mountNamespace
  * @brief Access the mount namespace.
  * @return Const reference to the MountNamespace.
  */
-const MountNamespace& NamespaceManager::mountNamespace() const noexcept {
-    return mount_ns_;
-}
+const MountNamespace& NamespaceManager::mountNamespace() const noexcept { return mount_ns_; }
 
 /**
  * @name pidNamespace
  * @brief Access the PID namespace.
  * @return Const reference to the PidNamespace.
  */
-const PidNamespace& NamespaceManager::pidNamespace() const noexcept {
-    return pid_ns_;
-}
+const PidNamespace& NamespaceManager::pidNamespace() const noexcept { return pid_ns_; }
 
 /**
  * @name utsNamespace
  * @brief Access the UTS namespace.
  * @return Const reference to the UtsNamespace.
  */
-const UtsNamespace& NamespaceManager::utsNamespace() const noexcept {
-    return uts_ns_;
-}
+const UtsNamespace& NamespaceManager::utsNamespace() const noexcept { return uts_ns_; }
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
+#endif  // __linux__

@@ -3,18 +3,20 @@
  * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
  */
 
+#include <stdlib.h>
+#include <time.h>
 #ifdef __linux__
 
-#include "coffin/ns/MountNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
+#include "coffin/ns/MountNamespace.h"
+
 #include <cerrno>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <gtest/gtest.h>
 #include <sched.h>
 #include <sys/mount.h>
-#include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -78,7 +80,7 @@ Outcome expectedOutcome() {
     });
 }
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name unit_MountNamespace_Construction
@@ -86,7 +88,7 @@ Outcome expectedOutcome() {
  */
 TEST(MountNamespaceTest, unit_MountNamespace_Construction) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_rootfs";
-    coffin::ns::MountNamespace ns(rootfs);
+    coffin::ns::MountNamespace const ns(rootfs);
 
     EXPECT_EQ(ns.rootfs(), rootfs);
     EXPECT_FALSE(ns.isSetUp());
@@ -101,8 +103,8 @@ TEST(MountNamespaceTest, unit_MountNamespace_AddBindMount) {
     coffin::ns::MountNamespace ns(rootfs);
 
     // Should not throw.
-    EXPECT_NO_THROW(ns.addBindMount("/tmp", "/mnt/host_tmp", true));
-    EXPECT_NO_THROW(ns.addBindMount("/var", "/mnt/host_var", false));
+    EXPECT_NO_THROW(ns.addBindMount({.source = "/tmp", .target = "/mnt/host_tmp", .read_only = true}));
+    EXPECT_NO_THROW(ns.addBindMount({.source = "/var", .target = "/mnt/host_var", .read_only = false}));
 }
 
 /**
@@ -113,7 +115,7 @@ TEST(MountNamespaceTest, unit_MountNamespace_Setup) {
     const auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_mount_rootfs3";
     std::filesystem::create_directories(rootfs);
 
-    const Outcome outcome = runIsolated([&rootfs] { 
+    const Outcome outcome = runIsolated([&rootfs] {
         coffin::ns::MountNamespace ns(rootfs);
         ns.setup();
         if (!ns.isSetUp()) {
@@ -181,4 +183,4 @@ TEST(MountNamespaceTest, unit_MountNamespace_PivotRootNeedsMountPoint) {
     std::filesystem::remove_all(rootfs);
 }
 
-#endif // __linux__
+#endif  // __linux__

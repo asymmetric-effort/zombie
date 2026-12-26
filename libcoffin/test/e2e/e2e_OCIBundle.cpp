@@ -11,12 +11,14 @@
  */
 
 #include "coffin/coffin.h"
-#include "coffin/oci/Bundle.h"
 #include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
+#include "coffin/oci/Bundle.h"
+
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -32,9 +34,7 @@ public:
         std::filesystem::create_directories(path_);
     }
 
-    ~TempDir() {
-        std::filesystem::remove_all(path_);
-    }
+    ~TempDir() { std::filesystem::remove_all(path_); }
 
     TempDir(const TempDir&) = delete;
     TempDir& operator=(const TempDir&) = delete;
@@ -47,7 +47,7 @@ private:
     std::filesystem::path path_;
 };
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name E2eOCIBundleTest
@@ -70,9 +70,7 @@ protected:
      * @brief Track a container ID for cleanup in TearDown.
      * @param id Container ID to track.
      */
-    void trackContainer(const std::string& id) {
-        created_ids_.push_back(id);
-    }
+    void trackContainer(const std::string& id) { created_ids_.push_back(id); }
 
 private:
     std::vector<std::string> created_ids_;
@@ -83,12 +81,12 @@ private:
  * @brief Create a valid OCI bundle on disk and create a container through the C interface.
  */
 TEST_F(E2eOCIBundleTest, e2e_OCIBundle_ValidBundleCreateContainer) {
-    TempDir dir("valid");
+    TempDir const dir("valid");
     std::ofstream(dir.path() / "config.json") << R"({"ociVersion": "1.0.0"})";
     std::filesystem::create_directories(dir.path() / "rootfs");
 
     trackContainer("oci-valid-1");
-    int rc = coffin_create("oci-valid-1", dir.path().c_str());
+    int const rc = coffin_create("oci-valid-1", dir.path().c_str());
     EXPECT_EQ(rc, COFFIN_OK);
 
     char buf[256] = {};
@@ -101,11 +99,11 @@ TEST_F(E2eOCIBundleTest, e2e_OCIBundle_ValidBundleCreateContainer) {
  * @brief Verify that Bundle exposes correct paths for a valid bundle.
  */
 TEST_F(E2eOCIBundleTest, e2e_OCIBundle_ValidBundlePaths) {
-    TempDir dir("paths");
+    TempDir const dir("paths");
     std::ofstream(dir.path() / "config.json") << "{}";
     std::filesystem::create_directories(dir.path() / "rootfs");
 
-    coffin::oci::Bundle bundle(dir.path());
+    coffin::oci::Bundle const bundle(dir.path());
     auto abs_path = std::filesystem::absolute(dir.path());
     EXPECT_EQ(bundle.path(), abs_path);
     EXPECT_EQ(bundle.rootfsPath(), abs_path / "rootfs");
@@ -117,11 +115,11 @@ TEST_F(E2eOCIBundleTest, e2e_OCIBundle_ValidBundlePaths) {
  * @brief Verify that creating a container with a bundle missing config.json fails.
  */
 TEST_F(E2eOCIBundleTest, e2e_OCIBundle_MissingConfigJson) {
-    TempDir dir("no_config");
+    TempDir const dir("no_config");
     std::filesystem::create_directories(dir.path() / "rootfs");
     // No config.json created.
 
-    int rc = coffin_create("oci-no-config", dir.path().c_str());
+    int const rc = coffin_create("oci-no-config", dir.path().c_str());
     EXPECT_NE(rc, COFFIN_OK);
 }
 
@@ -130,11 +128,11 @@ TEST_F(E2eOCIBundleTest, e2e_OCIBundle_MissingConfigJson) {
  * @brief Verify that creating a container with a bundle missing rootfs fails.
  */
 TEST_F(E2eOCIBundleTest, e2e_OCIBundle_MissingRootfs) {
-    TempDir dir("no_rootfs");
+    TempDir const dir("no_rootfs");
     std::ofstream(dir.path() / "config.json") << "{}";
     // No rootfs directory created.
 
-    int rc = coffin_create("oci-no-rootfs", dir.path().c_str());
+    int const rc = coffin_create("oci-no-rootfs", dir.path().c_str());
     EXPECT_NE(rc, COFFIN_OK);
 }
 
@@ -146,7 +144,7 @@ TEST_F(E2eOCIBundleTest, e2e_OCIBundle_NonDirectoryPath) {
     auto file_path = std::filesystem::temp_directory_path() / "coffin_e2e_oci_file";
     std::ofstream(file_path) << "not a directory";
 
-    int rc = coffin_create("oci-not-dir", file_path.c_str());
+    int const rc = coffin_create("oci-not-dir", file_path.c_str());
     EXPECT_NE(rc, COFFIN_OK);
 
     std::filesystem::remove(file_path);
@@ -157,7 +155,7 @@ TEST_F(E2eOCIBundleTest, e2e_OCIBundle_NonDirectoryPath) {
  * @brief Verify that creating a container with a nonexistent bundle path fails.
  */
 TEST_F(E2eOCIBundleTest, e2e_OCIBundle_NonexistentBundlePath) {
-    int rc = coffin_create("oci-nonexist", "/tmp/coffin_e2e_oci_nonexistent_path_xyz");
+    int const rc = coffin_create("oci-nonexist", "/tmp/coffin_e2e_oci_nonexistent_path_xyz");
     EXPECT_NE(rc, COFFIN_OK);
 }
 
@@ -166,22 +164,13 @@ TEST_F(E2eOCIBundleTest, e2e_OCIBundle_NonexistentBundlePath) {
  * @brief Verify that the Bundle C++ class throws on invalid bundles.
  */
 TEST_F(E2eOCIBundleTest, e2e_OCIBundle_BundleObjectThrowsOnInvalid) {
-    EXPECT_THROW(
-        coffin::oci::Bundle("/tmp/coffin_e2e_oci_nonexistent_xyz"),
-        coffin::CoffinException
-    );
+    EXPECT_THROW(coffin::oci::Bundle("/tmp/coffin_e2e_oci_nonexistent_xyz"), coffin::CoffinException);
 
-    TempDir dir_no_config("obj_no_config");
+    TempDir const dir_no_config("obj_no_config");
     std::filesystem::create_directories(dir_no_config.path() / "rootfs");
-    EXPECT_THROW(
-        coffin::oci::Bundle(dir_no_config.path()),
-        coffin::CoffinException
-    );
+    EXPECT_THROW(coffin::oci::Bundle(dir_no_config.path()), coffin::CoffinException);
 
-    TempDir dir_no_rootfs("obj_no_rootfs");
+    TempDir const dir_no_rootfs("obj_no_rootfs");
     std::ofstream(dir_no_rootfs.path() / "config.json") << "{}";
-    EXPECT_THROW(
-        coffin::oci::Bundle(dir_no_rootfs.path()),
-        coffin::CoffinException
-    );
+    EXPECT_THROW(coffin::oci::Bundle(dir_no_rootfs.path()), coffin::CoffinException);
 }

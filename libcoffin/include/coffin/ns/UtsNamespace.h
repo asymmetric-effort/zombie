@@ -25,10 +25,16 @@ class UtsNamespace {
 public:
     /**
      * @name UtsNamespace
+     * @brief Construct without a change of the hostname.
+     */
+    UtsNamespace() = default;
+
+    /**
+     * @name UtsNamespace
      * @brief Construct with an optional hostname to set after namespace creation.
      * @param hostname The hostname to assign inside the container. Empty string means no change.
      */
-    explicit UtsNamespace(std::string hostname = "");
+    explicit UtsNamespace(std::string hostname);
 
     /**
      * @name ~UtsNamespace
@@ -63,11 +69,11 @@ public:
     [[nodiscard]] bool isSetUp() const noexcept;
 
 private:
-    std::string hostname_;  ///< Hostname to set inside the namespace.
-    bool is_set_up_ = false; ///< Whether setup() has been called.
+    std::string hostname_;    ///< Hostname to set inside the namespace.
+    bool is_set_up_ = false;  ///< Whether setup() has been called.
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_UTSNAMESPACE_H
+#endif  // __linux__
+#endif  // COFFIN_NS_UTSNAMESPACE_H

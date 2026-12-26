@@ -6,6 +6,7 @@
 #ifdef __linux__
 
 #include "coffin/security/Capabilities.h"
+
 #include <gtest/gtest.h>
 
 /**
@@ -13,7 +14,7 @@
  * @brief Verify that Capabilities default-constructs.
  */
 TEST(CapabilitiesTest, unit_Capabilities_Construction) {
-    coffin::security::Capabilities caps;
+    coffin::security::Capabilities const caps;
     // Should construct without issues.
     (void)caps;
 }
@@ -23,7 +24,7 @@ TEST(CapabilitiesTest, unit_Capabilities_Construction) {
  * @brief Verify that lastCapability returns a reasonable value.
  */
 TEST(CapabilitiesTest, unit_Capabilities_LastCapability) {
-    int last = coffin::security::Capabilities::lastCapability();
+    int const last = coffin::security::Capabilities::lastCapability();
 
     // On modern kernels, the last capability should be >= 0.
     // On systems without /proc, it may return -1.
@@ -44,7 +45,7 @@ TEST(CapabilitiesTest, unit_Capabilities_LastCapability) {
 TEST(CapabilitiesTest, unit_Capabilities_SetNoNewPrivs) {
     coffin::security::Capabilities caps;
 
-    bool result = caps.setNoNewPrivs();
+    bool const result = caps.setNoNewPrivs();
     EXPECT_TRUE(result);
 }
 
@@ -71,7 +72,7 @@ TEST(CapabilitiesTest, unit_Capabilities_IsNoNewPrivsSet) {
 TEST(CapabilitiesTest, unit_Capabilities_DropAll) {
     coffin::security::Capabilities caps;
 
-    bool result = caps.dropAll();
+    bool const result = caps.dropAll();
     // Should succeed or tolerate permission errors.
     EXPECT_TRUE(result);
 }
@@ -81,9 +82,9 @@ TEST(CapabilitiesTest, unit_Capabilities_DropAll) {
  * @brief Verify that Capabilities can be copy-constructed.
  */
 TEST(CapabilitiesTest, unit_Capabilities_CopyConstructor) {
-    coffin::security::Capabilities caps1;
-    coffin::security::Capabilities caps2(caps1);
+    coffin::security::Capabilities const caps1;
+    coffin::security::Capabilities const caps2(caps1);
     (void)caps2;
 }
 
-#endif // __linux__
+#endif  // __linux__

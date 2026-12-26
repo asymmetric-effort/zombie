@@ -3,20 +3,23 @@
  * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
  */
 
+#include <utility>
 #ifdef __linux__
 
-#include "coffin/fd/FdPasser.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include "coffin/fd/FdPasser.h"
+
+#include <cstring>
+#include <fcntl.h>
 #include <gtest/gtest.h>
 #include <unistd.h>
-#include <cstring>
 
 /**
  * @name unit_FdPasser_SocketPairCreation
  * @brief Verify that SocketPair creates two valid file descriptors.
  */
 TEST(FdPasserTest, unit_FdPasser_SocketPairCreation) {
-    coffin::fd::SocketPair sp;
+    coffin::fd::SocketPair const sp;
 
     EXPECT_GE(sp.parentFd(), 0);
     EXPECT_GE(sp.childFd(), 0);
@@ -29,10 +32,10 @@ TEST(FdPasserTest, unit_FdPasser_SocketPairCreation) {
  */
 TEST(FdPasserTest, unit_FdPasser_SocketPairMove) {
     coffin::fd::SocketPair sp1;
-    int parent = sp1.parentFd();
-    int child = sp1.childFd();
+    int const parent = sp1.parentFd();
+    int const child = sp1.childFd();
 
-    coffin::fd::SocketPair sp2(std::move(sp1));
+    coffin::fd::SocketPair const sp2(std::move(sp1));
 
     EXPECT_EQ(sp2.parentFd(), parent);
     EXPECT_EQ(sp2.childFd(), child);
@@ -47,7 +50,7 @@ TEST(FdPasserTest, unit_FdPasser_SocketPairMove) {
 TEST(FdPasserTest, unit_FdPasser_SocketPairMoveAssign) {
     coffin::fd::SocketPair sp1;
     coffin::fd::SocketPair sp2;
-    int parent = sp1.parentFd();
+    int const parent = sp1.parentFd();
 
     sp2 = std::move(sp1);
 
@@ -75,7 +78,7 @@ TEST(FdPasserTest, unit_FdPasser_SocketPairClose) {
  * @brief Verify sending and receiving a single file descriptor.
  */
 TEST(FdPasserTest, unit_FdPasser_SendRecvSingleFd) {
-    coffin::fd::SocketPair transport;
+    coffin::fd::SocketPair const transport;
 
     // Create a pipe to pass as an FD.
     int pipe_fds[2];
@@ -85,8 +88,8 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvSingleFd) {
     coffin::fd::FdPasser::sendFds(transport.parentFd(), {pipe_fds[1]});
 
     // Receive the write end on the other side.
-    auto received = coffin::fd::FdPasser::recvFds(transport.childFd(), 1);
-    ASSERT_EQ(received.size(), 1u);
+    auto received = coffin::fd::FdPasser::recvFds({.socket_fd = transport.childFd(), .expected_count = 1});
+    ASSERT_EQ(received.size(), 1U);
     EXPECT_GE(received[0], 0);
 
     // The received FD should be a different number but refer to the same pipe.
@@ -108,7 +111,7 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvSingleFd) {
  * @brief Verify sending and receiving multiple file descriptors.
  */
 TEST(FdPasserTest, unit_FdPasser_SendRecvMultipleFds) {
-    coffin::fd::SocketPair transport;
+    coffin::fd::SocketPair const transport;
 
     // Create two pipes.
     int pipe1[2];
@@ -117,9 +120,9 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvMultipleFds) {
     ASSERT_EQ(::pipe(pipe2), 0);
 
     coffin::fd::FdPasser::sendFds(transport.parentFd(), {pipe1[1], pipe2[1]});
-    auto received = coffin::fd::FdPasser::recvFds(transport.childFd(), 2);
+    auto received = coffin::fd::FdPasser::recvFds({.socket_fd = transport.childFd(), .expected_count = 2});
 
-    ASSERT_EQ(received.size(), 2u);
+    ASSERT_EQ(received.size(), 2U);
     EXPECT_GE(received[0], 0);
     EXPECT_GE(received[1], 0);
 
@@ -147,7 +150,7 @@ TEST(FdPasserTest, unit_FdPasser_SendRecvMultipleFds) {
  * @brief Verify that sending zero file descriptors throws.
  */
 TEST(FdPasserTest, unit_FdPasser_SendEmptyThrows) {
-    coffin::fd::SocketPair sp;
+    coffin::fd::SocketPair const sp;
 
     EXPECT_THROW(coffin::fd::FdPasser::sendFds(sp.parentFd(), {}), coffin::CoffinException);
 }
@@ -157,9 +160,10 @@ TEST(FdPasserTest, unit_FdPasser_SendEmptyThrows) {
  * @brief Verify that receiving zero file descriptors throws.
  */
 TEST(FdPasserTest, unit_FdPasser_RecvZeroThrows) {
-    coffin::fd::SocketPair sp;
+    coffin::fd::SocketPair const sp;
 
-    EXPECT_THROW((void)coffin::fd::FdPasser::recvFds(sp.childFd(), 0), coffin::CoffinException);
+    EXPECT_THROW((void)coffin::fd::FdPasser::recvFds({.socket_fd = sp.childFd(), .expected_count = 0}),
+                 coffin::CoffinException);
 }
 
 /**
@@ -176,7 +180,7 @@ TEST(FdPasserTest, unit_FdPasser_MaxFds) {
  * @brief Verify that the socket pair supports bidirectional communication.
  */
 TEST(FdPasserTest, unit_FdPasser_SocketPairCommunication) {
-    coffin::fd::SocketPair sp;
+    coffin::fd::SocketPair const sp;
 
     // Write from parent side.
     const char* msg = "test";
@@ -188,4 +192,20 @@ TEST(FdPasserTest, unit_FdPasser_SocketPairCommunication) {
     EXPECT_EQ(std::string(buf, 4), "test");
 }
 
-#endif // __linux__
+/**
+ * @name unit_FdPasser_DescriptorsCloseOnExec
+ * @brief Verify that no program that the process starts inherits a descriptor.
+ */
+TEST(FdPasserTest, unit_FdPasser_DescriptorsCloseOnExec) {
+    const coffin::fd::SocketPair transport;
+    coffin::fd::FdPasser::sendFds(transport.parentFd(), {STDERR_FILENO});
+    const auto received = coffin::fd::FdPasser::recvFds({.socket_fd = transport.childFd(), .expected_count = 1});
+    ASSERT_EQ(received.size(), 1);
+
+    for (const int descriptor : {transport.parentFd(), transport.childFd(), received.front()}) {
+        EXPECT_EQ(::fcntl(descriptor, F_GETFD), FD_CLOEXEC);
+    }
+    ::close(received.front());
+}
+
+#endif  // __linux__

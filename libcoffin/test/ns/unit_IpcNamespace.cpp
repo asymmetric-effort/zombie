@@ -5,8 +5,9 @@
 
 #ifdef __linux__
 
-#include "coffin/ns/IpcNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include "coffin/ns/IpcNamespace.h"
+
 #include <gtest/gtest.h>
 #include <sched.h>
 #include <unistd.h>
@@ -16,7 +17,7 @@
  * @brief Verify that IpcNamespace starts as not set up.
  */
 TEST(IpcNamespaceTest, unit_IpcNamespace_InitialState) {
-    coffin::ns::IpcNamespace ns;
+    coffin::ns::IpcNamespace const ns;
     EXPECT_FALSE(ns.isSetUp());
 }
 
@@ -42,4 +43,4 @@ TEST(IpcNamespaceTest, unit_IpcNamespace_Setup) {
         ::testing::ExitedWithCode(0), "");
 }
 
-#endif // __linux__
+#endif  // __linux__

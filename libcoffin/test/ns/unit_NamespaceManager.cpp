@@ -3,12 +3,14 @@
  * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
  */
 
+#include <stdlib.h>
 #ifdef __linux__
 
-#include "coffin/ns/NamespaceManager.h"
 #include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
+#include "coffin/ns/NamespaceManager.h"
+
 #include <filesystem>
+#include <gtest/gtest.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -19,7 +21,7 @@
  */
 TEST(NamespaceManagerTest, unit_NamespaceManager_Construction) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr";
-    coffin::ns::NamespaceManager mgr(rootfs, "test-host");
+    coffin::ns::NamespaceManager const mgr(rootfs, "test-host");
 
     EXPECT_FALSE(mgr.isSetUp());
     EXPECT_EQ(mgr.utsNamespace().hostname(), "test-host");
@@ -32,7 +34,7 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_Construction) {
  */
 TEST(NamespaceManagerTest, unit_NamespaceManager_DefaultHostname) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr2";
-    coffin::ns::NamespaceManager mgr(rootfs);
+    coffin::ns::NamespaceManager const mgr(rootfs);
 
     EXPECT_EQ(mgr.utsNamespace().hostname(), "coffin");
 }
@@ -45,7 +47,7 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_AddBindMount) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr3";
     coffin::ns::NamespaceManager mgr(rootfs);
 
-    EXPECT_NO_THROW(mgr.addBindMount("/tmp", "/mnt/host_tmp", true));
+    EXPECT_NO_THROW(mgr.addBindMount({.source = "/tmp", .target = "/mnt/host_tmp", .read_only = true}));
 }
 
 /**
@@ -81,7 +83,7 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_SetupFailsClosed) {
  */
 TEST(NamespaceManagerTest, unit_NamespaceManager_AccessNamespaces) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr_access";
-    coffin::ns::NamespaceManager mgr(rootfs, "myhost");
+    coffin::ns::NamespaceManager const mgr(rootfs, "myhost");
 
     // All namespaces should be accessible before setup.
     EXPECT_FALSE(mgr.pidNamespace().isSetUp());
@@ -89,4 +91,4 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_AccessNamespaces) {
     EXPECT_EQ(mgr.userNamespace().hostUid(), getuid());
 }
 
-#endif // __linux__
+#endif  // __linux__

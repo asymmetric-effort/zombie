@@ -12,15 +12,20 @@
  * nested container scenario).
  */
 
+#include <functional>
+#include <stdlib.h>
+#include <string>
+#include <time.h>
 #ifdef __linux__
 
-#include "coffin/container/ContainerManager.h"
 #include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
+#include "coffin/container/ContainerManager.h"
+
+#include <csignal>
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
 #include <sched.h>
-#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -39,9 +44,7 @@ public:
         std::filesystem::create_directories(path_ / "rootfs");
     }
 
-    ~TempBundleDir() {
-        std::filesystem::remove_all(path_);
-    }
+    ~TempBundleDir() { std::filesystem::remove_all(path_); }
 
     TempBundleDir(const TempBundleDir&) = delete;
     TempBundleDir& operator=(const TempBundleDir&) = delete;
@@ -65,14 +68,14 @@ int runInChildNamespace(std::function<int()> func) {
     // Try with CLONE_NEWUSER | CLONE_NEWPID for unprivileged namespace entry.
     // If that fails (e.g., disabled), fall back to a plain fork which still
     // validates the ContainerManager operates in a separate process context.
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     if (pid < 0) {
         return -1;
     }
     if (pid == 0) {
         // Child: attempt to enter new user namespace (non-fatal if it fails).
         (void)::unshare(CLONE_NEWUSER);
-        int rc = func();
+        int const rc = func();
         ::_exit(rc);
     }
     // Parent: wait for child.
@@ -86,7 +89,7 @@ int runInChildNamespace(std::function<int()> func) {
     return -1;
 }
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name integration_NestedContainers_LifecycleInChild
@@ -95,11 +98,11 @@ int runInChildNamespace(std::function<int()> func) {
  *        list, kill, and delete operations.
  */
 TEST(NestedContainersTest, integration_NestedContainers_LifecycleInChild) {
-    TempBundleDir dir("lifecycle");
+    TempBundleDir const dir("lifecycle");
 
     auto bundle_path = dir.path().string();
 
-    int rc = runInChildNamespace([&bundle_path]() -> int {
+    int const rc = runInChildNamespace([&bundle_path]() -> int {
         coffin::container::ContainerManager mgr;
 
         // Create.
@@ -151,11 +154,11 @@ TEST(NestedContainersTest, integration_NestedContainers_LifecycleInChild) {
  * @brief Verify that multiple containers can be managed inside a child process.
  */
 TEST(NestedContainersTest, integration_NestedContainers_MultipleContainersInChild) {
-    TempBundleDir dir("multi");
+    TempBundleDir const dir("multi");
 
     auto bundle_path = dir.path().string();
 
-    int rc = runInChildNamespace([&bundle_path]() -> int {
+    int const rc = runInChildNamespace([&bundle_path]() -> int {
         coffin::container::ContainerManager mgr;
 
         // Create multiple containers.
@@ -200,18 +203,18 @@ TEST(NestedContainersTest, integration_NestedContainers_MultipleContainersInChil
  * @brief Verify that error conditions are properly raised inside a child process.
  */
 TEST(NestedContainersTest, integration_NestedContainers_ErrorHandlingInChild) {
-    TempBundleDir dir("errors");
+    TempBundleDir const dir("errors");
 
     auto bundle_path = dir.path().string();
 
-    int rc = runInChildNamespace([&bundle_path]() -> int {
+    int const rc = runInChildNamespace([&bundle_path]() -> int {
         coffin::container::ContainerManager mgr;
 
         // Creating a container with the same ID should throw.
         mgr.create("dup", bundle_path);
         try {
             mgr.create("dup", bundle_path);
-            return 1; // Should have thrown.
+            return 1;  // Should have thrown.
         } catch (const coffin::CoffinException&) {
             // Expected.
         }
@@ -219,7 +222,7 @@ TEST(NestedContainersTest, integration_NestedContainers_ErrorHandlingInChild) {
         // Deleting a non-existent container should throw.
         try {
             mgr.remove("nonexistent", false);
-            return 2; // Should have thrown.
+            return 2;  // Should have thrown.
         } catch (const coffin::CoffinException&) {
             // Expected.
         }
@@ -228,7 +231,7 @@ TEST(NestedContainersTest, integration_NestedContainers_ErrorHandlingInChild) {
         mgr.start("dup");
         try {
             mgr.remove("dup", false);
-            return 3; // Should have thrown.
+            return 3;  // Should have thrown.
         } catch (const coffin::CoffinException&) {
             // Expected.
         }
@@ -240,4 +243,4 @@ TEST(NestedContainersTest, integration_NestedContainers_ErrorHandlingInChild) {
     EXPECT_EQ(rc, 0) << "Error handling in nested context failed with code " << rc;
 }
 
-#endif // __linux__
+#endif  // __linux__

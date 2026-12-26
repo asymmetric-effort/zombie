@@ -1,112 +1,172 @@
 package lint
 
 import (
-	"fmt"
+	"encoding/json"
+	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
 )
 
-// cppLookPath is the function used to check for C++ tools.
-// Tests replace this to control behaviour.
-var cppLookPath LookPathFunc = exec.LookPath
+// libcoffinDir is the directory of the C++ code.
+const libcoffinDir = "libcoffin"
 
-// cppCmdRunner is the CmdRunner used by the C++ checker.
-// Tests replace this with a mock.
-var cppCmdRunner CmdRunner = defaultCmdRunner
+// targetOS is the operating system of this build. Tests replace it.
+var targetOS = runtime.GOOS
 
-// checkCpp runs clang-tidy and cppcheck on C++ source files.
-// It skips silently when no C++ files exist.  When tools are not
-// installed it emits a warning on stderr and skips.
+// checkCpp checks the C++ files with clang-format, clang-tidy and cppcheck.
+// The configuration files in the root directory select the checks.
 func checkCpp(root string, files []string) []Failure {
-	var cppFiles []string
+	var sources []string
 	for _, f := range files {
 		if hasExtension(f, ".cpp", ".cc", ".cxx", ".h", ".hpp") {
-			cppFiles = append(cppFiles, f)
+			sources = append(sources, f)
 		}
 	}
-	if len(cppFiles) == 0 {
+	if len(sources) == 0 {
 		return nil
 	}
-
-	var failures []Failure
-
-	// clang-tidy
-	if _, err := cppLookPath("clang-tidy"); err != nil {
-		fmt.Fprintln(os.Stderr, "lint: warning: clang-tidy not found, skipping C++ tidy checks")
-	} else {
-		failures = append(failures, runClangTidy(root, cppFiles)...)
+	// Most of the code is compiled only on Linux. On another system the tools
+	// would see almost empty files and report no problems.
+	if targetOS != "linux" {
+		return []Failure{fileFailure(sources[0], "cannot check C++ on "+targetOS+": run lint on Linux")}
+	}
+	if failures := requireTools(sources[0], "clang-format", "clang-tidy", "cppcheck", "cmake", "ninja"); failures != nil {
+		return failures
 	}
 
-	// cppcheck
-	if _, err := cppLookPath("cppcheck"); err != nil {
-		fmt.Fprintln(os.Stderr, "lint: warning: cppcheck not found, skipping C++ static analysis")
-	} else {
-		failures = append(failures, runCppcheck(root, cppFiles)...)
+	failures := eachParallel(sources, func(f string) []Failure { return checkClangFormat(root, f) })
+	build := filepath.Join(root, "build", "lint")
+	units, problems := compileCommands(root, build)
+	if problems != nil {
+		return append(failures, problems...)
 	}
-
-	return failures
+	for _, f := range sources {
+		if hasExtension(f, ".cpp", ".cc", ".cxx") && !slices.Contains(units, f) {
+			failures = append(failures, fileFailure(f, "file is not part of the CMake build, so it is not checked"))
+		}
+	}
+	failures = append(failures, eachParallel(units, func(f string) []Failure { return runClangTidy(root, build, f) })...)
+	failures = append(failures, runCppcheck(root, units)...)
+	return uniqueFailures(failures)
 }
 
-// runClangTidy runs clang-tidy on each file and collects diagnostics.
-func runClangTidy(root string, files []string) []Failure {
-	var failures []Failure
-	for _, f := range files {
-		// Skip header files for clang-tidy (it needs compilation units).
-		if hasExtension(f, ".h", ".hpp") {
-			continue
-		}
-		// Skip test files — they depend on GoogleTest which is fetched
-		// by CMake at build time, not installed system-wide.
-		if strings.Contains(f, "/test/") || strings.Contains(f, "test_") {
-			continue
-		}
-		includeDir := filepath.Join(root, "libcoffin", "include")
-		srcDir := filepath.Join(root, "libcoffin", "src")
-		args := []string{f, "--", "-std=c++23", "-stdlib=libc++", "-I" + includeDir, "-I" + srcDir}
-		out, stderr, err := cppCmdRunner(root, "clang-tidy", args...)
-		if err != nil {
-			combined := string(out) + string(stderr)
-			for _, line := range strings.Split(combined, "\n") {
-				line = strings.TrimSpace(line)
-				if line == "" || strings.HasPrefix(line, "clang-tidy") {
-					continue
-				}
-				failures = append(failures, Failure{
-					File:    f,
-					Message: fmt.Sprintf("clang-tidy: %s", line),
-				})
-			}
-		}
+// eachParallel calls check for each file, with one call for each processor at
+// a time. The failures are in the order of the files.
+func eachParallel(files []string, check func(f string) []Failure) []Failure {
+	results := make([][]Failure, len(files))
+	slots := make(chan struct{}, runtime.GOMAXPROCS(0))
+	var group sync.WaitGroup
+	for i, f := range files {
+		group.Go(func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			results[i] = check(f)
+		})
 	}
-	return failures
+	group.Wait()
+	return slices.Concat(results...)
 }
 
-// runCppcheck runs cppcheck on all C++ files.
+// uniqueFailures removes repeated failures, because each file that includes a
+// header reports the problems of the header again.
+func uniqueFailures(failures []Failure) []Failure {
+	seen := map[Failure]bool{}
+	return slices.DeleteFunc(failures, func(f Failure) bool {
+		repeated := seen[f]
+		seen[f] = true
+		return repeated
+	})
+}
+
+// compileCommands configures the build of libcoffin and returns the project
+// files that it compiles.
+func compileCommands(root, build string) ([]string, []Failure) {
+	const list = libcoffinDir + "/CMakeLists.txt"
+	_, stderr, err := defaultCmdRunner(root, "cmake", "-S", libcoffinDir, "-B", build, "-G", "Ninja",
+		"-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
+	if err != nil {
+		return nil, []Failure{fileFailure(list, "cmake: "+strings.TrimSpace(string(stderr))+": "+err.Error())}
+	}
+	data, err := os.ReadFile(filepath.Join(build, "compile_commands.json"))
+	var commands []struct{ File string }
+	if err := errors.Join(err, json.Unmarshal(data, &commands)); err != nil {
+		return nil, []Failure{fileFailure(list, "cannot read the compile commands: "+err.Error())}
+	}
+	var units []string
+	for _, command := range commands {
+		if rel := relativeTo(root, command.File); strings.HasPrefix(rel, libcoffinDir+"/") {
+			units = append(units, rel)
+		}
+	}
+	return units, nil
+}
+
+// relativeTo returns a path relative to root, with slashes. A path outside
+// root is unchanged.
+func relativeTo(root, path string) string {
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return path
+	}
+	rel, err := filepath.Rel(absolute, path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return path
+	}
+	return filepath.ToSlash(rel)
+}
+
+// runClangTidy checks one file, and the headers of the project that it
+// includes. It uses the .clang-tidy file of the repository.
+func runClangTidy(root, build, rel string) []Failure {
+	stdout, stderr, err := defaultCmdRunner(root, "clang-tidy", "-p", build, "--quiet", rel)
+	return diagnostics(root, rel, "clang-tidy", stdout, stderr, err)
+}
+
+// runCppcheck checks all .cpp files together, so that it finds unused
+// functions. It checks a header with the files that include it, because alone
+// the members of its classes would seem unused.
 func runCppcheck(root string, files []string) []Failure {
-	includeDir := filepath.Join(root, "libcoffin", "include")
-	args := append([]string{
-		"--enable=warning",
+	args := []string{
+		"--enable=all",
+		"--inconclusive",
+		"--check-level=exhaustive",
 		"--error-exitcode=1",
 		"--quiet",
 		"--language=c++",
 		"--std=c++23",
-		"--suppress=missingIncludeSystem",
-		"--suppress=unmatchedSuppression",
-		"-I", includeDir,
-	}, files...)
-	_, stderr, _ := cppCmdRunner(root, "cppcheck", args...)
+		"--library=googletest",
+		"--suppressions-list=.cppcheck",
+		"--template={file}:{line}:{column}: {severity}: {message} [{id}]",
+		"--template-location=",
+		"-I", libcoffinDir + "/include",
+		"-D__linux__",
+		"-D__aarch64__",
+	}
+	stdout, stderr, err := defaultCmdRunner(root, "cppcheck", append(args, files...)...)
+	return diagnostics(root, files[0], "cppcheck", stdout, stderr, err)
+}
+
+// diagnostics converts the output of a C++ tool into failures. The source
+// text that follows a diagnostic is not reported.
+func diagnostics(root, rel, tool string, stdout, stderr []byte, err error) []Failure {
 	var failures []Failure
-	for _, line := range strings.Split(string(stderr), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
+	for line := range strings.Lines(string(stdout) + "\n" + string(stderr)) {
+		match := toolLine.FindStringSubmatch(strings.TrimSpace(line))
+		if match == nil || strings.HasPrefix(match[3], "note: ") {
 			continue
 		}
-		failures = append(failures, Failure{
-			File:    ".",
-			Message: fmt.Sprintf("cppcheck: %s", line),
-		})
+		failure := toolFailures(rel, tool, line, nil)[0]
+		failure.File = relativeTo(root, failure.File)
+		failure.Message = strings.Replace(failure.Message, ",-warnings-as-errors]", "]", 1)
+		failures = append(failures, failure)
+	}
+	if err != nil && failures == nil {
+		output := strings.TrimSpace(string(stdout) + string(stderr))
+		return []Failure{fileFailure(rel, tool+" failed: "+output+": "+err.Error())}
 	}
 	return failures
 }

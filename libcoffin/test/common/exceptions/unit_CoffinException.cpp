@@ -4,6 +4,8 @@
  */
 
 #include "coffin/common/exceptions/CoffinException.h"
+
+#include <exception>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <string>

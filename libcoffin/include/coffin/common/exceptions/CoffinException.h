@@ -40,6 +40,6 @@ public:
     CoffinException& operator=(CoffinException&&) = default;
 };
 
-} // namespace coffin
+}  // namespace coffin
 
-#endif // COFFIN_COMMON_EXCEPTIONS_COFFINEXCEPTION_H
+#endif  // COFFIN_COMMON_EXCEPTIONS_COFFINEXCEPTION_H

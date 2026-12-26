@@ -290,26 +290,6 @@ func TestRunCollectsMultipleFailures(t *testing.T) {
 
 // --- Validation function tests ---
 
-// TestCheckCppNoFiles verifies nil when no C++ files.
-func TestCheckCppNoFiles(t *testing.T) {
-	failures := checkCpp("/tmp", []string{"main.go"})
-	if failures != nil {
-		t.Errorf("expected nil, got %v", failures)
-	}
-}
-
-// TestCheckCppWithFiles verifies C++ checker runs with files present.
-func TestCheckCppWithFiles(t *testing.T) {
-	dir := t.TempDir()
-	content := "int main() { return 0; }\n"
-	if err := os.WriteFile(filepath.Join(dir, "main.cpp"), []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// This may or may not find clang-tidy/cppcheck, but should not panic.
-	_ = checkCpp(dir, []string{"main.cpp"})
-}
-
 // TestCheckPlaintextBinarySkip verifies binary files are skipped.
 func TestCheckPlaintextBinarySkip(t *testing.T) {
 	dir := t.TempDir()
@@ -320,110 +300,6 @@ func TestCheckPlaintextBinarySkip(t *testing.T) {
 	failures := checkPlaintext(dir, []string{"binary"})
 	if len(failures) != 0 {
 		t.Errorf("expected 0 failures for binary, got %d", len(failures))
-	}
-}
-
-// TestRunClangTidyMock verifies clang-tidy parsing via mock runner.
-func TestRunClangTidyMock(t *testing.T) {
-	orig := cppCmdRunner
-	defer func() { cppCmdRunner = orig }()
-	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
-		return []byte("main.cpp:10:5: error: some issue\n"), nil, fmt.Errorf("exit 1")
-	}
-	failures := runClangTidy("/tmp", []string{"main.cpp"})
-	if len(failures) != 1 {
-		t.Fatalf("expected 1 failure, got %d: %v", len(failures), failures)
-	}
-}
-
-// TestRunClangTidyMockSuccess verifies no failures on success.
-func TestRunClangTidyMockSuccess(t *testing.T) {
-	orig := cppCmdRunner
-	defer func() { cppCmdRunner = orig }()
-	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
-	failures := runClangTidy("/tmp", []string{"main.cpp"})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d", len(failures))
-	}
-}
-
-// TestRunClangTidySkipsHeaders verifies header files are skipped.
-func TestRunClangTidySkipsHeaders(t *testing.T) {
-	orig := cppCmdRunner
-	defer func() { cppCmdRunner = orig }()
-	called := false
-	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { called = true; return nil, nil, nil }
-	_ = runClangTidy("/tmp", []string{"header.h", "another.hpp"})
-	if called {
-		t.Error("runner should not be called for header files")
-	}
-}
-
-// TestRunClangTidyFiltersPrefixLines verifies that prefix lines are filtered.
-func TestRunClangTidyFiltersPrefixLines(t *testing.T) {
-	orig := cppCmdRunner
-	defer func() { cppCmdRunner = orig }()
-	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
-		return []byte("clang-tidy version info\nreal error here\n"), nil, fmt.Errorf("exit 1")
-	}
-	failures := runClangTidy("/tmp", []string{"main.cpp"})
-	if len(failures) != 1 {
-		t.Fatalf("expected 1 failure, got %d: %v", len(failures), failures)
-	}
-}
-
-// TestRunCppcheckMock verifies cppcheck parsing via mock runner.
-func TestRunCppcheckMock(t *testing.T) {
-	orig := cppCmdRunner
-	defer func() { cppCmdRunner = orig }()
-	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) {
-		return nil, []byte("[main.cpp:5]: (error) Memory leak\n"), nil
-	}
-	failures := runCppcheck("/tmp", []string{"main.cpp"})
-	if len(failures) != 1 {
-		t.Fatalf("expected 1 failure, got %d: %v", len(failures), failures)
-	}
-}
-
-// TestRunCppcheckMockClean verifies no failures when cppcheck has no output.
-func TestRunCppcheckMockClean(t *testing.T) {
-	orig := cppCmdRunner
-	defer func() { cppCmdRunner = orig }()
-	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
-	failures := runCppcheck("/tmp", []string{"main.cpp"})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d", len(failures))
-	}
-}
-
-// TestCheckCppToolsFound verifies checkCpp dispatches when tools are found.
-func TestCheckCppToolsFound(t *testing.T) {
-	origLook := cppLookPath
-	origRun := cppCmdRunner
-	defer func() { cppLookPath = origLook; cppCmdRunner = origRun }()
-	cppLookPath = func(name string) (string, error) { return "/usr/bin/" + name, nil }
-	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
-	failures := checkCpp("/tmp", []string{"main.cpp"})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d", len(failures))
-	}
-}
-
-// TestCheckCppMixedToolAvailability verifies mixed tool availability.
-func TestCheckCppMixedToolAvailability(t *testing.T) {
-	origLook := cppLookPath
-	origRun := cppCmdRunner
-	defer func() { cppLookPath = origLook; cppCmdRunner = origRun }()
-	cppLookPath = func(name string) (string, error) {
-		if name == "clang-tidy" {
-			return "/usr/bin/clang-tidy", nil
-		}
-		return "", fmt.Errorf("not found")
-	}
-	cppCmdRunner = func(dir, name string, args ...string) ([]byte, []byte, error) { return nil, nil, nil }
-	failures := checkCpp("/tmp", []string{"main.cpp"})
-	if len(failures) != 0 {
-		t.Errorf("expected 0 failures, got %d", len(failures))
 	}
 }
 

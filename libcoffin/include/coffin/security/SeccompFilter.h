@@ -11,9 +11,8 @@
 #ifdef __linux__
 
 #include <cstdint>
-#include <vector>
-
 #include <linux/filter.h>
+#include <vector>
 
 namespace coffin::security {
 
@@ -84,10 +83,10 @@ public:
     [[nodiscard]] std::size_t instructionCount() const;
 
 private:
-    std::vector<std::uint32_t> allowed_syscalls_; ///< Sorted list of allowed syscall numbers.
+    std::vector<std::uint32_t> allowed_syscalls_;  ///< Sorted list of allowed syscall numbers.
 };
 
-} // namespace coffin::security
+}  // namespace coffin::security
 
-#endif // __linux__
-#endif // COFFIN_SECURITY_SECCOMPFILTER_H
+#endif  // __linux__
+#endif  // COFFIN_SECURITY_SECCOMPFILTER_H

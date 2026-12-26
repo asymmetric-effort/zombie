@@ -5,25 +5,32 @@
  * @brief Seccomp BPF filter implementation.
  */
 
+#include <cstddef>
+#include <cstdint>
+#include <linux/bpf_common.h>
+#include <linux/prctl.h>
+#include <string>
+#include <vector>
 #ifdef __linux__
 
+#include "coffin/common/exceptions/SystemException.h"
 #include "coffin/security/SeccompFilter.h"
-#include "coffin/common/exceptions/CoffinException.h"
 
 #include <algorithm>
 #include <cerrno>
-#include <cstring>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <sys/prctl.h>
 #include <sys/syscall.h>
 
-#if defined(__x86_64__)
+#ifdef __x86_64__
 #define COFFIN_AUDIT_ARCH AUDIT_ARCH_X86_64
-#elif defined(__aarch64__)
+#endif
+#ifdef __aarch64__
 #define COFFIN_AUDIT_ARCH AUDIT_ARCH_AARCH64
-#else
+#endif
+#ifndef COFFIN_AUDIT_ARCH
 #error "libcoffin supports only arm64 and x86_64"
 #endif
 
@@ -151,7 +158,7 @@ SeccompFilter::SeccompFilter() {
         SYS_fchownat,
         SYS_getpgid,
         SYS_epoll_pwait,
-#if defined(__x86_64__)
+#ifdef __x86_64__
         // Older calls that exist on x86_64 and not on arm64.
         SYS_access,
         SYS_pipe,
@@ -179,12 +186,11 @@ SeccompFilter::SeccompFilter() {
     };
 
     // Sort for deterministic BPF program generation.
-    std::sort(allowed_syscalls_.begin(), allowed_syscalls_.end());
+    std::ranges::sort(allowed_syscalls_);
 
     // Remove duplicates (should not exist, but be safe).
-    allowed_syscalls_.erase(
-        std::unique(allowed_syscalls_.begin(), allowed_syscalls_.end()),
-        allowed_syscalls_.end());
+    const auto duplicates = std::ranges::unique(allowed_syscalls_);
+    allowed_syscalls_.erase(duplicates.begin(), duplicates.end());
 }
 
 /**
@@ -218,11 +224,11 @@ std::vector<struct sock_filter> SeccompFilter::buildProgram() const {
 
     // For each allowed syscall: if match, jump to ALLOW (at end).
     // The ALLOW instruction is at: current_pos + (remaining_syscalls) + 1 (the KILL)
-    // For syscall i (0-indexed from here), jump forward by (n - i - 1 + 1) = (n - i) on match.
-    auto n = allowed_syscalls_.size();
-    for (std::size_t i = 0; i < n; ++i) {
+    // For syscall i (0-indexed from here), jump forward by (count - i - 1 + 1) = (count - i) on match.
+    auto const count = allowed_syscalls_.size();
+    for (std::size_t i = 0; i < count; ++i) {
         // If matches, jump to ALLOW. jt = distance to ALLOW, jf = 0 (next instruction).
-        auto jump_to_allow = static_cast<std::uint8_t>(n - i);
+        auto jump_to_allow = static_cast<std::uint8_t>(count - i);
         prog.push_back(BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, allowed_syscalls_[i], jump_to_allow, 0));
     }
 
@@ -248,19 +254,17 @@ void SeccompFilter::apply() const {
     // PR_SET_NO_NEW_PRIVS is required before applying a seccomp filter
     // as an unprivileged process.
     if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
-        throw CoffinException("prctl(PR_SET_NO_NEW_PRIVS) failed: "
-                            + std::string(std::strerror(errno)));
+        throw SystemException("prctl(PR_SET_NO_NEW_PRIVS) failed", errno);
     }
 
     auto prog = buildProgram();
 
     struct sock_fprog fprog{};
-    fprog.len = static_cast<unsigned short>(prog.size());
+    fprog.len = static_cast<decltype(fprog.len)>(prog.size());
     fprog.filter = prog.data();
 
     if (::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &fprog) != 0) {
-        throw CoffinException("prctl(PR_SET_SECCOMP) failed: "
-                            + std::string(std::strerror(errno)));
+        throw SystemException("prctl(PR_SET_SECCOMP) failed", errno);
     }
 }
 
@@ -269,19 +273,15 @@ void SeccompFilter::apply() const {
  * @brief Return the list of allowed syscall numbers.
  * @return Const reference to the vector of allowed syscall numbers.
  */
-const std::vector<std::uint32_t>& SeccompFilter::allowedSyscalls() const noexcept {
-    return allowed_syscalls_;
-}
+const std::vector<std::uint32_t>& SeccompFilter::allowedSyscalls() const noexcept { return allowed_syscalls_; }
 
 /**
  * @name instructionCount
  * @brief Return the number of BPF instructions in the built program.
  * @return Number of instructions.
  */
-std::size_t SeccompFilter::instructionCount() const {
-    return buildProgram().size();
-}
+std::size_t SeccompFilter::instructionCount() const { return buildProgram().size(); }
 
-} // namespace coffin::security
+}  // namespace coffin::security
 
-#endif // __linux__
+#endif  // __linux__

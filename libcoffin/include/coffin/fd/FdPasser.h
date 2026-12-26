@@ -10,7 +10,8 @@
 
 #ifdef __linux__
 
-#include <string>
+#include <array>
+#include <cstddef>
 #include <vector>
 
 namespace coffin::fd {
@@ -81,7 +82,16 @@ public:
     void closeChild();
 
 private:
-    int fds_[2] = {-1, -1}; ///< Socket pair file descriptors.
+    std::array<int, 2> fds_{-1, -1};  ///< Socket pair file descriptors.
+};
+
+/**
+ * @name FdReceiver
+ * @brief What FdPasser::recvFds() receives, and from where.
+ */
+struct FdReceiver {
+    int socket_fd = -1;              ///< The Unix socket to read.
+    std::size_t expected_count = 0;  ///< The number of file descriptors to receive.
 };
 
 /**
@@ -123,22 +133,21 @@ public:
     /**
      * @name recvFds
      * @brief Receive one or more file descriptors from a Unix domain socket.
-     * @param socket_fd The Unix domain socket to receive from.
-     * @param expected_count Expected number of file descriptors.
+     * @param receiver The socket and the number of descriptors to receive.
      * @return Vector of received file descriptors.
      * @throws coffin::CoffinException if recvmsg(2) fails or count mismatch.
      */
-    [[nodiscard]] static std::vector<int> recvFds(int socket_fd, int expected_count);
+    [[nodiscard]] static std::vector<int> recvFds(FdReceiver receiver);
 
     /**
      * @name maxFds
      * @brief Return the maximum number of file descriptors that can be passed at once.
      * @return Maximum number of file descriptors per message.
      */
-    [[nodiscard]] static int maxFds() noexcept;
+    [[nodiscard]] static std::size_t maxFds() noexcept;
 };
 
-} // namespace coffin::fd
+}  // namespace coffin::fd
 
-#endif // __linux__
-#endif // COFFIN_FD_FDPASSER_H
+#endif  // __linux__
+#endif  // COFFIN_FD_FDPASSER_H

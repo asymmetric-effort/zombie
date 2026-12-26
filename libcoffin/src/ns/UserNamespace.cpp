@@ -5,13 +5,14 @@
  * @brief User namespace creation for rootless containers.
  */
 
+#include <ostream>
+#include <sys/types.h>
 #ifdef __linux__
 
+#include "coffin/common/exceptions/SystemException.h"
 #include "coffin/ns/UserNamespace.h"
-#include "coffin/common/exceptions/CoffinException.h"
 
 #include <cerrno>
-#include <cstring>
 #include <fstream>
 #include <string>
 #include <unistd.h>
@@ -20,24 +21,27 @@ namespace coffin::ns {
 
 /**
  * @name UserNamespace
+ * @brief Construct a UserNamespace mapper for the current process.
+ */
+UserNamespace::UserNamespace() : UserNamespace(0) {}
+
+/**
+ * @name UserNamespace
  * @brief Construct a UserNamespace mapper for the given process.
  * @param pid The process ID whose namespace mappings to write. Use 0 for self.
  */
-UserNamespace::UserNamespace(pid_t pid)
-    : pid_(pid == 0 ? getpid() : pid)
-    , host_uid_(getuid())
-    , host_gid_(getgid()) {}
+UserNamespace::UserNamespace(pid_t pid) : pid_(pid == 0 ? getpid() : pid), host_uid_(getuid()), host_gid_(getgid()) {}
 
 /**
  * @name setup
  * @brief Write UID and GID mappings for the user namespace.
  * @throws coffin::CoffinException on failure to write mappings.
  */
-void UserNamespace::setup() {
-    pid_t target = pid_;
+void UserNamespace::setup() const {
+    pid_t const target = pid_;
     denySetgroups(target);
-    writeUidMap(target, 0, host_uid_, 1);
-    writeGidMap(target, 0, host_gid_, 1);
+    writeUidMap(target, {.container_id = 0, .host_id = host_uid_, .count = 1});
+    writeGidMap(target, {.container_id = 0, .host_id = host_gid_, .count = 1});
 }
 
 /**
@@ -45,42 +49,35 @@ void UserNamespace::setup() {
  * @brief Return the host UID that container root maps to.
  * @return The host UID.
  */
-uid_t UserNamespace::hostUid() const noexcept {
-    return host_uid_;
-}
+uid_t UserNamespace::hostUid() const noexcept { return host_uid_; }
 
 /**
  * @name hostGid
  * @brief Return the host GID that container root maps to.
  * @return The host GID.
  */
-gid_t UserNamespace::hostGid() const noexcept {
-    return host_gid_;
-}
+gid_t UserNamespace::hostGid() const noexcept { return host_gid_; }
 
 /**
  * @name writeUidMap
  * @brief Write the uid_map file for the target process.
  * @param pid Target process ID.
- * @param container_uid The UID inside the container.
- * @param host_uid The UID on the host.
- * @param range The number of UIDs to map.
+ * @param mapping The identifiers to map.
  * @throws coffin::CoffinException on write failure.
  */
-void UserNamespace::writeUidMap(pid_t pid, uid_t container_uid, uid_t host_uid, int range) {
-    std::string path = "/proc/" + std::to_string(pid) + "/uid_map";
-    std::string mapping = std::to_string(container_uid) + " "
-                        + std::to_string(host_uid) + " "
-                        + std::to_string(range) + "\n";
+void UserNamespace::writeUidMap(pid_t pid, const IdMapping& mapping) {
+    std::string const path = "/proc/" + std::to_string(pid) + "/uid_map";
+    std::string const line = std::to_string(mapping.container_id) + " " + std::to_string(mapping.host_id) + " " +
+                             std::to_string(mapping.count) + "\n";
 
     std::ofstream file(path);
     if (!file.is_open()) {
-        throw CoffinException("failed to open " + path + ": " + std::strerror(errno));
+        throw SystemException("failed to open " + path, errno);
     }
     // The kernel reports a refused mapping only when the data is written.
-    file << mapping << std::flush;
+    file << line << std::flush;
     if (!file.good()) {
-        throw CoffinException("failed to write uid_map: " + std::string(std::strerror(errno)));
+        throw SystemException("failed to write uid_map", errno);
     }
 }
 
@@ -88,25 +85,22 @@ void UserNamespace::writeUidMap(pid_t pid, uid_t container_uid, uid_t host_uid, 
  * @name writeGidMap
  * @brief Write the gid_map file for the target process.
  * @param pid Target process ID.
- * @param container_gid The GID inside the container.
- * @param host_gid The GID on the host.
- * @param range The number of GIDs to map.
+ * @param mapping The identifiers to map.
  * @throws coffin::CoffinException on write failure.
  */
-void UserNamespace::writeGidMap(pid_t pid, gid_t container_gid, gid_t host_gid, int range) {
-    std::string path = "/proc/" + std::to_string(pid) + "/gid_map";
-    std::string mapping = std::to_string(container_gid) + " "
-                        + std::to_string(host_gid) + " "
-                        + std::to_string(range) + "\n";
+void UserNamespace::writeGidMap(pid_t pid, const IdMapping& mapping) {
+    std::string const path = "/proc/" + std::to_string(pid) + "/gid_map";
+    std::string const line = std::to_string(mapping.container_id) + " " + std::to_string(mapping.host_id) + " " +
+                             std::to_string(mapping.count) + "\n";
 
     std::ofstream file(path);
     if (!file.is_open()) {
-        throw CoffinException("failed to open " + path + ": " + std::strerror(errno));
+        throw SystemException("failed to open " + path, errno);
     }
     // The kernel reports a refused mapping only when the data is written.
-    file << mapping << std::flush;
+    file << line << std::flush;
     if (!file.good()) {
-        throw CoffinException("failed to write gid_map: " + std::string(std::strerror(errno)));
+        throw SystemException("failed to write gid_map", errno);
     }
 }
 
@@ -117,7 +111,7 @@ void UserNamespace::writeGidMap(pid_t pid, gid_t container_gid, gid_t host_gid, 
  * @throws coffin::CoffinException on write failure.
  */
 void UserNamespace::denySetgroups(pid_t pid) {
-    std::string path = "/proc/" + std::to_string(pid) + "/setgroups";
+    std::string const path = "/proc/" + std::to_string(pid) + "/setgroups";
     std::ofstream file(path);
     if (!file.is_open()) {
         // setgroups file may not exist on older kernels; this is non-fatal.
@@ -125,10 +119,10 @@ void UserNamespace::denySetgroups(pid_t pid) {
     }
     file << "deny" << std::flush;
     if (!file.good()) {
-        throw CoffinException("failed to write setgroups deny: " + std::string(std::strerror(errno)));
+        throw SystemException("failed to write setgroups deny", errno);
     }
 }
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
+#endif  // __linux__

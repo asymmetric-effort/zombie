@@ -3,11 +3,13 @@
  * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
  */
 
-#include "coffin/oci/Bundle.h"
 #include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
+#include "coffin/oci/Bundle.h"
+
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
+#include <string>
 
 namespace {
 
@@ -34,9 +36,7 @@ public:
         }
     }
 
-    ~TempBundleDir() {
-        std::filesystem::remove_all(path_);
-    }
+    ~TempBundleDir() { std::filesystem::remove_all(path_); }
 
     TempBundleDir(const TempBundleDir&) = delete;
     TempBundleDir& operator=(const TempBundleDir&) = delete;
@@ -50,15 +50,15 @@ private:
     static inline int counter_ = 0;
 };
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name unit_Bundle_ValidBundle
  * @brief Verify that a valid bundle directory is parsed correctly.
  */
 TEST(BundleTest, unit_Bundle_ValidBundle) {
-    TempBundleDir dir;
-    coffin::oci::Bundle bundle(dir.path());
+    TempBundleDir const dir;
+    coffin::oci::Bundle const bundle(dir.path());
 
     EXPECT_EQ(bundle.path(), std::filesystem::absolute(dir.path()));
     EXPECT_EQ(bundle.rootfsPath(), std::filesystem::absolute(dir.path()) / "rootfs");
@@ -70,10 +70,7 @@ TEST(BundleTest, unit_Bundle_ValidBundle) {
  * @brief Verify that a nonexistent directory throws CoffinException.
  */
 TEST(BundleTest, unit_Bundle_NonexistentDirectory) {
-    EXPECT_THROW(
-        coffin::oci::Bundle("/tmp/coffin_nonexistent_bundle_dir_12345"),
-        coffin::CoffinException
-    );
+    EXPECT_THROW(coffin::oci::Bundle("/tmp/coffin_nonexistent_bundle_dir_12345"), coffin::CoffinException);
 }
 
 /**
@@ -81,7 +78,7 @@ TEST(BundleTest, unit_Bundle_NonexistentDirectory) {
  * @brief Verify that a bundle without config.json throws CoffinException.
  */
 TEST(BundleTest, unit_Bundle_MissingConfig) {
-    TempBundleDir dir(false, true);
+    TempBundleDir const dir(false, true);
     EXPECT_THROW(coffin::oci::Bundle(dir.path()), coffin::CoffinException);
 }
 
@@ -90,7 +87,7 @@ TEST(BundleTest, unit_Bundle_MissingConfig) {
  * @brief Verify that a bundle without rootfs throws CoffinException.
  */
 TEST(BundleTest, unit_Bundle_MissingRootfs) {
-    TempBundleDir dir(true, false);
+    TempBundleDir const dir(true, false);
     EXPECT_THROW(coffin::oci::Bundle(dir.path()), coffin::CoffinException);
 }
 

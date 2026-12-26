@@ -5,8 +5,9 @@
 
 #ifdef __linux__
 
-#include "coffin/ns/NetworkNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include "coffin/ns/NetworkNamespace.h"
+
 #include <gtest/gtest.h>
 #include <sched.h>
 #include <unistd.h>
@@ -16,7 +17,7 @@
  * @brief Verify that NetworkNamespace starts as not set up.
  */
 TEST(NetworkNamespaceTest, unit_NetworkNamespace_InitialState) {
-    coffin::ns::NetworkNamespace ns;
+    coffin::ns::NetworkNamespace const ns;
     EXPECT_FALSE(ns.isSetUp());
 }
 
@@ -42,4 +43,4 @@ TEST(NetworkNamespaceTest, unit_NetworkNamespace_Setup) {
         ::testing::ExitedWithCode(0), "");
 }
 
-#endif // __linux__
+#endif  // __linux__

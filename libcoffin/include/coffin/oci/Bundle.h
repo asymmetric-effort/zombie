@@ -71,9 +71,9 @@ private:
      */
     void validate() const;
 
-    std::filesystem::path bundle_path_; ///< Absolute path to the bundle directory.
+    std::filesystem::path bundle_path_;  ///< Absolute path to the bundle directory.
 };
 
-} // namespace coffin::oci
+}  // namespace coffin::oci
 
-#endif // COFFIN_OCI_BUNDLE_H
+#endif  // COFFIN_OCI_BUNDLE_H

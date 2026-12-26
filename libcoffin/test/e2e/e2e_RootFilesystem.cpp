@@ -9,20 +9,23 @@
  * are skipped in unprivileged Docker environments.
  */
 
+#include <stdlib.h>
+#include <string>
+#include <time.h>
 #ifdef __linux__
 
-#include "coffin/ns/MountNamespace.h"
-#include "coffin/ns/NamespaceManager.h"
 #include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
-#include <filesystem>
-#include <fstream>
+#include "coffin/ns/MountNamespace.h"
+
 #include <cerrno>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <gtest/gtest.h>
 #include <sched.h>
-#include <unistd.h>
 #include <sys/mount.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 namespace {
 
@@ -42,9 +45,7 @@ public:
         std::filesystem::create_directories(path_ / "mnt");
     }
 
-    ~TempRootfs() {
-        std::filesystem::remove_all(path_);
-    }
+    ~TempRootfs() { std::filesystem::remove_all(path_); }
 
     TempRootfs(const TempRootfs&) = delete;
     TempRootfs& operator=(const TempRootfs&) = delete;
@@ -57,7 +58,7 @@ private:
     std::filesystem::path path_;
 };
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name E2eRootFilesystemTest
@@ -70,7 +71,7 @@ class E2eRootFilesystemTest : public ::testing::Test {};
  * @brief Verify that a rootfs directory structure is created correctly.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_RootfsDirectoryStructure) {
-    TempRootfs rootfs("structure");
+    TempRootfs const rootfs("structure");
 
     EXPECT_TRUE(std::filesystem::is_directory(rootfs.path()));
     EXPECT_TRUE(std::filesystem::is_directory(rootfs.path() / "proc"));
@@ -83,9 +84,9 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_RootfsDirectoryStructure) {
  * @brief Test pivot_root changes the root filesystem.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
-    TempRootfs rootfs("pivot");
+    TempRootfs const rootfs("pivot");
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0) << "fork failed: " << std::strerror(errno);
 
     if (pid == 0) {
@@ -110,7 +111,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (pivot_root blocked)";
     }
@@ -122,9 +123,9 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_PivotRoot) {
  * @brief Test mounting /proc inside the new root.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountProc) {
-    TempRootfs rootfs("proc");
+    TempRootfs const rootfs("proc");
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -145,7 +146,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountProc) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (mount blocked)";
     }
@@ -157,9 +158,9 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountProc) {
  * @brief Test creating minimal /dev (null, zero, random, urandom).
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountDev) {
-    TempRootfs rootfs("dev");
+    TempRootfs const rootfs("dev");
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -178,7 +179,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountDev) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (dev mount blocked)";
     }
@@ -190,9 +191,9 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountDev) {
  * @brief Test mounting tmpfs on /tmp inside the new root.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountTmp) {
-    TempRootfs rootfs("tmp");
+    TempRootfs const rootfs("tmp");
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -211,7 +212,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountTmp) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (tmpfs mount blocked)";
     }
@@ -223,7 +224,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_MountTmp) {
  * @brief Test bind mount setup through MountNamespace.
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
-    TempRootfs rootfs("bind");
+    TempRootfs const rootfs("bind");
 
     // Create a source directory with a file for bind mounting.
     auto bind_src = std::filesystem::temp_directory_path() / "coffin_e2e_bind_src";
@@ -231,12 +232,12 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
     std::filesystem::create_directories(bind_src);
     std::ofstream(bind_src / "testfile") << "bind-mount-data";
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
         coffin::ns::MountNamespace mount_ns(rootfs.path());
-        mount_ns.addBindMount(bind_src, "mnt", true);
+        mount_ns.addBindMount({.source = bind_src, .target = "mnt", .read_only = true});
         try {
             mount_ns.setup();
             ::_exit(mount_ns.isSetUp() ? 0 : 1);
@@ -249,7 +250,7 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     std::filesystem::remove_all(bind_src);
 
     if (exit_code == 77) {
@@ -263,9 +264,9 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_BindMounts) {
  * @brief Test complete MountNamespace setup (pivot_root + all mounts).
  */
 TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_FullMountNamespaceSetup) {
-    TempRootfs rootfs("full");
+    TempRootfs const rootfs("full");
 
-    pid_t pid = ::fork();
+    pid_t const pid = ::fork();
     ASSERT_GE(pid, 0);
 
     if (pid == 0) {
@@ -285,11 +286,11 @@ TEST_F(E2eRootFilesystemTest, e2e_RootFilesystem_FullMountNamespaceSetup) {
     ASSERT_EQ(::waitpid(pid, &status, 0), pid);
     ASSERT_TRUE(WIFEXITED(status));
 
-    int exit_code = WEXITSTATUS(status);
+    int const exit_code = WEXITSTATUS(status);
     if (exit_code == 77) {
         GTEST_SKIP() << "SKIPPED: requires privileged environment (mount namespace setup blocked)";
     }
     EXPECT_EQ(exit_code, 0);
 }
 
-#endif // __linux__
+#endif  // __linux__

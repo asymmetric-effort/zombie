@@ -3,11 +3,15 @@
  * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
  */
 
-#include "coffin/container/Container.h"
 #include "coffin/common/exceptions/CoffinException.h"
-#include <gtest/gtest.h>
+#include "coffin/container/Container.h"
+#include "coffin/oci/Bundle.h"
+
 #include <filesystem>
 #include <fstream>
+#include <gtest/gtest.h>
+#include <string>
+#include <utility>
 
 namespace {
 
@@ -24,9 +28,7 @@ public:
         std::filesystem::create_directories(path_ / "rootfs");
     }
 
-    ~TempBundleDir() {
-        std::filesystem::remove_all(path_);
-    }
+    ~TempBundleDir() { std::filesystem::remove_all(path_); }
 
     TempBundleDir(const TempBundleDir&) = delete;
     TempBundleDir& operator=(const TempBundleDir&) = delete;
@@ -40,16 +42,16 @@ private:
     static inline int counter_ = 0;
 };
 
-} // anonymous namespace
+}  // anonymous namespace
 
 /**
  * @name unit_Container_InitialState
  * @brief Verify that a newly created container is in Created state.
  */
 TEST(ContainerTest, unit_Container_InitialState) {
-    TempBundleDir dir;
+    TempBundleDir const dir;
     coffin::oci::Bundle bundle(dir.path());
-    coffin::container::Container container("test-1", std::move(bundle));
+    coffin::container::Container const container("test-1", std::move(bundle));
 
     EXPECT_EQ(container.id(), "test-1");
     EXPECT_EQ(container.state(), coffin::container::ContainerState::Created);
@@ -60,7 +62,7 @@ TEST(ContainerTest, unit_Container_InitialState) {
  * @brief Verify that start transitions from Created to Running.
  */
 TEST(ContainerTest, unit_Container_StartTransition) {
-    TempBundleDir dir;
+    TempBundleDir const dir;
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("test-2", std::move(bundle));
 
@@ -73,7 +75,7 @@ TEST(ContainerTest, unit_Container_StartTransition) {
  * @brief Verify that stop transitions from Running to Stopped.
  */
 TEST(ContainerTest, unit_Container_StopTransition) {
-    TempBundleDir dir;
+    TempBundleDir const dir;
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("test-3", std::move(bundle));
 
@@ -87,7 +89,7 @@ TEST(ContainerTest, unit_Container_StopTransition) {
  * @brief Verify that starting a running container throws.
  */
 TEST(ContainerTest, unit_Container_DoubleStart) {
-    TempBundleDir dir;
+    TempBundleDir const dir;
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("test-4", std::move(bundle));
 
@@ -100,7 +102,7 @@ TEST(ContainerTest, unit_Container_DoubleStart) {
  * @brief Verify that stopping a created container throws.
  */
 TEST(ContainerTest, unit_Container_StopWithoutStart) {
-    TempBundleDir dir;
+    TempBundleDir const dir;
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("test-5", std::move(bundle));
 
@@ -112,7 +114,7 @@ TEST(ContainerTest, unit_Container_StopWithoutStart) {
  * @brief Verify that kill transitions a running container to stopped.
  */
 TEST(ContainerTest, unit_Container_KillRunning) {
-    TempBundleDir dir;
+    TempBundleDir const dir;
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("test-6", std::move(bundle));
 
@@ -126,7 +128,7 @@ TEST(ContainerTest, unit_Container_KillRunning) {
  * @brief Verify that kill on a non-running container throws.
  */
 TEST(ContainerTest, unit_Container_KillNotRunning) {
-    TempBundleDir dir;
+    TempBundleDir const dir;
     coffin::oci::Bundle bundle(dir.path());
     coffin::container::Container container("test-7", std::move(bundle));
 
@@ -148,10 +150,10 @@ TEST(ContainerTest, unit_Container_StateToString) {
  * @brief Verify that the container exposes its bundle.
  */
 TEST(ContainerTest, unit_Container_BundleAccess) {
-    TempBundleDir dir;
+    TempBundleDir const dir;
     coffin::oci::Bundle bundle(dir.path());
     auto expected_path = bundle.path();
-    coffin::container::Container container("test-8", std::move(bundle));
+    coffin::container::Container const container("test-8", std::move(bundle));
 
     EXPECT_EQ(container.bundle().path(), expected_path);
 }

@@ -3,10 +3,12 @@
  * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
  */
 
+#include <stdlib.h>
 #ifdef __linux__
 
-#include "coffin/ns/PidNamespace.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include "coffin/ns/PidNamespace.h"
+
 #include <gtest/gtest.h>
 #include <sched.h>
 #include <sys/types.h>
@@ -18,7 +20,7 @@
  * @brief Verify that PidNamespace starts as not set up.
  */
 TEST(PidNamespaceTest, unit_PidNamespace_InitialState) {
-    coffin::ns::PidNamespace ns;
+    coffin::ns::PidNamespace const ns;
     EXPECT_FALSE(ns.isSetUp());
 }
 
@@ -54,4 +56,4 @@ TEST(PidNamespaceTest, unit_PidNamespace_Setup) {
         ::testing::ExitedWithCode(0), "");
 }
 
-#endif // __linux__
+#endif  // __linux__

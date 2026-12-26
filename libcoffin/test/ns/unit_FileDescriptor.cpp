@@ -3,11 +3,13 @@
  * @copyright Copyright (c) 2024 Asymmetric Effort. MIT License.
  */
 
+#include <utility>
 #ifdef __linux__
 
 #include "coffin/ns/FileDescriptor.h"
-#include <gtest/gtest.h>
+
 #include <fcntl.h>
+#include <gtest/gtest.h>
 #include <unistd.h>
 
 /**
@@ -15,7 +17,7 @@
  * @brief Verify that a default-constructed FileDescriptor is invalid.
  */
 TEST(FileDescriptorTest, unit_FileDescriptor_DefaultInvalid) {
-    coffin::ns::FileDescriptor fd;
+    coffin::ns::FileDescriptor const fd;
     EXPECT_FALSE(fd.valid());
     EXPECT_EQ(fd.get(), -1);
 }
@@ -25,10 +27,10 @@ TEST(FileDescriptorTest, unit_FileDescriptor_DefaultInvalid) {
  * @brief Verify that FileDescriptor owns and reports a valid fd.
  */
 TEST(FileDescriptorTest, unit_FileDescriptor_OwnsFd) {
-    int raw = ::open("/dev/null", O_RDONLY);
+    int const raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
-    coffin::ns::FileDescriptor fd(raw);
+    coffin::ns::FileDescriptor const fd(raw);
     EXPECT_TRUE(fd.valid());
     EXPECT_EQ(fd.get(), raw);
 }
@@ -38,11 +40,11 @@ TEST(FileDescriptorTest, unit_FileDescriptor_OwnsFd) {
  * @brief Verify that the fd is closed when the wrapper is destroyed.
  */
 TEST(FileDescriptorTest, unit_FileDescriptor_CloseOnDestruction) {
-    int raw = ::open("/dev/null", O_RDONLY);
+    int const raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
     {
-        coffin::ns::FileDescriptor fd(raw);
+        coffin::ns::FileDescriptor const fd(raw);
         EXPECT_TRUE(fd.valid());
     }
 
@@ -57,11 +59,11 @@ TEST(FileDescriptorTest, unit_FileDescriptor_CloseOnDestruction) {
  * @brief Verify that move construction transfers ownership.
  */
 TEST(FileDescriptorTest, unit_FileDescriptor_MoveConstructor) {
-    int raw = ::open("/dev/null", O_RDONLY);
+    int const raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
     coffin::ns::FileDescriptor fd1(raw);
-    coffin::ns::FileDescriptor fd2(std::move(fd1));
+    coffin::ns::FileDescriptor const fd2(std::move(fd1));
 
     EXPECT_FALSE(fd1.valid());
     EXPECT_TRUE(fd2.valid());
@@ -73,8 +75,8 @@ TEST(FileDescriptorTest, unit_FileDescriptor_MoveConstructor) {
  * @brief Verify that move assignment transfers ownership and closes old fd.
  */
 TEST(FileDescriptorTest, unit_FileDescriptor_MoveAssignment) {
-    int raw1 = ::open("/dev/null", O_RDONLY);
-    int raw2 = ::open("/dev/null", O_RDONLY);
+    int const raw1 = ::open("/dev/null", O_RDONLY);
+    int const raw2 = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw1, 0);
     ASSERT_GE(raw2, 0);
 
@@ -97,11 +99,11 @@ TEST(FileDescriptorTest, unit_FileDescriptor_MoveAssignment) {
  * @brief Verify that release gives up ownership without closing.
  */
 TEST(FileDescriptorTest, unit_FileDescriptor_Release) {
-    int raw = ::open("/dev/null", O_RDONLY);
+    int const raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
     coffin::ns::FileDescriptor fd(raw);
-    int released = fd.release();
+    int const released = fd.release();
 
     EXPECT_EQ(released, raw);
     EXPECT_FALSE(fd.valid());
@@ -117,7 +119,7 @@ TEST(FileDescriptorTest, unit_FileDescriptor_Release) {
  * @brief Verify that explicit close invalidates the wrapper.
  */
 TEST(FileDescriptorTest, unit_FileDescriptor_ExplicitClose) {
-    int raw = ::open("/dev/null", O_RDONLY);
+    int const raw = ::open("/dev/null", O_RDONLY);
     ASSERT_GE(raw, 0);
 
     coffin::ns::FileDescriptor fd(raw);
@@ -127,4 +129,4 @@ TEST(FileDescriptorTest, unit_FileDescriptor_ExplicitClose) {
     EXPECT_EQ(fd.get(), -1);
 }
 
-#endif // __linux__
+#endif  // __linux__
