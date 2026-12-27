@@ -1,122 +1,186 @@
 package lint
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protodesc"
+	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
 )
 
-// protocLookPath checks whether protoc is available.
-var protocLookPath LookPathFunc = exec.LookPath
+// Patterns of the names in a .proto file.
+var (
+	protoTypeName  = regexp.MustCompile(`^([A-Z][a-z0-9]*)+$`)
+	protoFieldName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
+	protoWordStart = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+)
 
-// protocCmdRunner is the CmdRunner used by the protobuf checker.
-var protocCmdRunner CmdRunner = defaultCmdRunner
+// toolLine matches a problem that protoc or Clang reports.
+var toolLine = regexp.MustCompile(`^(.+?):(\d+):\d+: (.*)$`)
 
-// checkProtobuf validates .proto files.  When protoc is not installed it
-// emits a warning and skips.
+// checkProtobuf checks .proto files with protoc and clang-format, and checks
+// their names.
 func checkProtobuf(root string, files []string) []Failure {
-	var protoFiles []string
+	var protos []string
 	for _, f := range files {
 		if hasExtension(f, ".proto") {
-			protoFiles = append(protoFiles, f)
+			protos = append(protos, f)
 		}
 	}
-	if len(protoFiles) == 0 {
+	if len(protos) == 0 {
 		return nil
 	}
-
+	if failures := requireTools(protos[0], "protoc", "clang-format"); failures != nil {
+		return failures
+	}
 	var failures []Failure
-
-	// Basic syntax checks (always run).
-	for _, f := range protoFiles {
-		failures = append(failures, validateProtoFile(root, f)...)
+	for _, f := range protos {
+		failures = append(failures, compileProto(root, f)...)
+		failures = append(failures, checkClangFormat(root, f)...)
 	}
-
-	// protoc validation (optional).
-	if _, err := protocLookPath("protoc"); err != nil {
-		fmt.Fprintln(os.Stderr, "lint: warning: protoc not found, skipping protobuf compilation check")
-	} else {
-		failures = append(failures, runProtoc(root, protoFiles)...)
-	}
-
 	return failures
 }
 
-// validateProtoFile performs basic validation on a .proto file.
-func validateProtoFile(root, rel string) []Failure {
-	data, err := os.ReadFile(filepath.Join(root, rel))
+// compileProto compiles a file with protoc and checks the result.
+func compileProto(root, rel string) []Failure {
+	dir, err := os.MkdirTemp("", "zombie-lint-")
 	if err != nil {
-		return []Failure{{File: rel, Message: "cannot read file: " + err.Error()}}
+		return []Failure{fileFailure(rel, "protoc: "+err.Error())}
 	}
+	defer os.RemoveAll(dir)
 
-	if !utf8.Valid(data) {
-		return []Failure{{File: rel, Message: "file is not valid UTF-8"}}
+	output := filepath.Join(dir, "descriptors")
+	_, stderr, err := defaultCmdRunner(root, "protoc", "-I", ".", "--include_imports", "--include_source_info",
+		"--descriptor_set_out="+output, rel)
+	if err != nil {
+		return toolFailures(rel, "protoc", string(stderr), err)
 	}
+	data, err := os.ReadFile(output)
+	if err != nil {
+		return []Failure{fileFailure(rel, "protoc: "+err.Error())}
+	}
+	return checkDescriptors(rel, data)
+}
 
+// toolFailures converts the output of a tool that failed into failures. A line
+// without a position belongs to the file rel.
+func toolFailures(rel, tool, output string, err error) []Failure {
 	var failures []Failure
-	content := string(data)
-	lines := strings.Split(content, "\n")
-
-	hasSyntax := false
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "syntax") {
-			hasSyntax = true
-		}
-		// Check for tabs in indentation.
-		if len(line) > 0 && line[0] == '\t' {
-			failures = append(failures, Failure{
-				File:    rel,
-				Line:    i + 1,
-				Message: "tab indentation (use spaces)",
-			})
+	for line := range strings.Lines(output) {
+		line = strings.TrimSpace(line)
+		if match := toolLine.FindStringSubmatch(line); match != nil {
+			number, _ := strconv.Atoi(match[2])
+			failures = append(failures, Failure{File: match[1], Line: max(number, 1), Message: tool + ": " + match[3]})
+		} else if line != "" {
+			failures = append(failures, fileFailure(rel, tool+": "+line))
 		}
 	}
+	if failures == nil {
+		return []Failure{fileFailure(rel, tool+": "+err.Error())}
+	}
+	return failures
+}
 
-	if !hasSyntax {
-		failures = append(failures, Failure{
-			File:    rel,
-			Message: "missing syntax declaration",
+// checkDescriptors checks the names in the compiled file rel.
+func checkDescriptors(rel string, data []byte) []Failure {
+	var set descriptorpb.FileDescriptorSet
+	if err := proto.Unmarshal(data, &set); err != nil {
+		return []Failure{fileFailure(rel, "protoc: "+err.Error())}
+	}
+	files, err := protodesc.NewFiles(&set)
+	if err != nil {
+		return []Failure{fileFailure(rel, "protoc: "+err.Error())}
+	}
+	file, err := files.FindFileByPath(filepath.ToSlash(rel))
+	if err != nil {
+		return []Failure{fileFailure(rel, "protoc: "+err.Error())}
+	}
+
+	p := &protoNames{file: file, rel: rel}
+	if file.Syntax() != protoreflect.Proto3 {
+		p.failures = append(p.failures, fileFailure(rel, "syntax is not proto3"))
+	}
+	p.messages(file.Messages())
+	p.enums(file.Enums())
+	for i := range file.Services().Len() {
+		service := file.Services().Get(i)
+		p.check(service, protoTypeName, "CamelCase")
+		for j := range service.Methods().Len() {
+			p.check(service.Methods().Get(j), protoTypeName, "CamelCase")
+		}
+	}
+	return p.failures
+}
+
+// protoNames collects the failures of the names in one file.
+type protoNames struct {
+	file     protoreflect.FileDescriptor
+	rel      string
+	failures []Failure
+}
+
+// check compares the name of a descriptor with a pattern.
+func (p *protoNames) check(d protoreflect.Descriptor, pattern *regexp.Regexp, style string) {
+	if !pattern.MatchString(string(d.Name())) {
+		p.failures = append(p.failures, Failure{
+			File:    p.rel,
+			Line:    p.file.SourceLocations().ByDescriptor(d).StartLine + 1,
+			Message: "name " + string(d.Name()) + " is not in " + style,
 		})
 	}
-
-	return failures
 }
 
-// runProtoc runs protoc to check .proto files for compilation errors.
-func runProtoc(root string, files []string) []Failure {
-	// Collect unique directories containing proto files for -I flags.
-	dirs := make(map[string]bool)
-	for _, f := range files {
-		dirs[filepath.Dir(filepath.Join(root, f))] = true
+// messages checks messages, and the fields and types in them.
+func (p *protoNames) messages(messages protoreflect.MessageDescriptors) {
+	for i := range messages.Len() {
+		message := messages.Get(i)
+		// The compiler makes the entry message of a map field.
+		if message.IsMapEntry() {
+			continue
+		}
+		p.check(message, protoTypeName, "CamelCase")
+		for j := range message.Fields().Len() {
+			p.check(message.Fields().Get(j), protoFieldName, "lower_snake_case")
+		}
+		p.messages(message.Messages())
+		p.enums(message.Enums())
 	}
-	var includes []string
-	for d := range dirs {
-		includes = append(includes, "-I", d)
-	}
+}
 
-	var failures []Failure
-	for _, f := range files {
-		args := append([]string{}, includes...)
-		args = append(args, "--descriptor_set_out=/dev/null", filepath.Join(root, f))
-		stdout, stderr, err := protocCmdRunner("", "protoc", args...)
-		if err != nil {
-			combined := strings.TrimSpace(string(stdout) + string(stderr))
-			for _, line := range strings.Split(combined, "\n") {
-				line = strings.TrimSpace(line)
-				if line != "" {
-					failures = append(failures, Failure{
-						File:    f,
-						Message: "protoc: " + line,
-					})
-				}
-			}
+// enums checks enums. The values share one scope with the enum, so each has
+// the name of the enum as its prefix.
+func (p *protoNames) enums(enums protoreflect.EnumDescriptors) {
+	for i := range enums.Len() {
+		enum := enums.Get(i)
+		p.check(enum, protoTypeName, "CamelCase")
+		prefix := strings.ToUpper(protoWordStart.ReplaceAllString(string(enum.Name()), "${1}_${2}")) + "_"
+		pattern := regexp.MustCompile("^" + prefix + "[A-Z0-9]+(_[A-Z0-9]+)*$")
+		for j := range enum.Values().Len() {
+			p.check(enum.Values().Get(j), pattern, "UPPER_SNAKE_CASE with the prefix "+prefix)
 		}
 	}
-	return failures
+}
+
+// checkClangFormat compares a file with the result of clang-format, which uses
+// the .clang-format file of the repository.
+func checkClangFormat(root, rel string) []Failure {
+	data, failures := readText(root, rel)
+	if failures != nil {
+		return failures
+	}
+	formatted, stderr, err := defaultCmdRunner(root, "clang-format", "--style=file", "--fallback-style=none", rel)
+	if err != nil {
+		return toolFailures(rel, "clang-format", string(stderr), err)
+	}
+	if string(formatted) != string(data) {
+		return []Failure{{File: rel, Line: firstDifference(data, formatted), Message: "file not formatted by clang-format"}}
+	}
+	return nil
 }
 
 func init() {

@@ -10,6 +10,7 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
+      lint_all: ${{ steps.check.outputs.lint_all }}
       lint_go: ${{ steps.check.outputs.lint_go }}
       lint_cpp: ${{ steps.check.outputs.lint_cpp }}
       lint_md: ${{ steps.check.outputs.lint_md }}
@@ -35,6 +36,7 @@ jobs:
           # Run changes tool and parse output
           OUTPUT=$(go run ./tools changes "$BASE" 2>&1) || true
           # Set outputs based on stages found
+          echo "lint_all=$(echo "$OUTPUT" | grep -q 'lint:all' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "lint_go=$(echo "$OUTPUT" | grep -q 'lint:go' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "lint_cpp=$(echo "$OUTPUT" | grep -q 'lint:cpp' && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "lint_md=$(echo "$OUTPUT" | grep -q 'lint:markdown' && echo true || echo false)" >> "$GITHUB_OUTPUT"
@@ -46,18 +48,22 @@ jobs:
   lint:
     needs: changes
     if: >-
+      needs.changes.outputs.lint_all == 'true' ||
       needs.changes.outputs.lint_go == 'true' ||
       needs.changes.outputs.lint_cpp == 'true' ||
       needs.changes.outputs.lint_md == 'true' ||
       needs.changes.outputs.lint_workflow == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:26.04
     steps:
+      # The linters must have the versions that lint requires, so the container
+      # is pinned. Checkout needs git, so this step is first.
+      - name: Install the tools
+        run: apt-get update && apt-get install -y git ca-certificates clang clang-format clang-tidy cppcheck cmake ninja-build libc++-dev libc++abi-dev protobuf-compiler
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
-      - name: Install C++ tools
-        run: sudo apt-get update && sudo apt-get install -y clang-tidy cppcheck libc++-dev libc++abi-dev
       - run: go run ./tools lint
 
   test:
@@ -67,14 +73,21 @@ jobs:
       needs.changes.outputs.test == 'true' &&
       (needs.lint.result == 'success' || needs.lint.result == 'skipped')
     runs-on: ubuntu-latest
+    container: ubuntu:26.04
     steps:
+      # The linters must have the versions that lint requires, so the container
+      # is pinned. Checkout needs git, so this step is first.
+      - name: Install the tools
+        run: apt-get update && apt-get install -y git ca-certificates clang clang-format clang-tidy cppcheck cmake ninja-build libc++-dev libc++abi-dev protobuf-compiler
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version: '1.27'
-      - name: Install C++ tools
-        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build libc++-dev libc++abi-dev
-      - run: go run ./tools cover
+      # Tests of missing permissions cannot pass as root, the user of the
+      # container.
+      - name: Add a user for the tests
+        run: useradd --create-home tester && chown -R tester .
+      - run: runuser -u tester -- env "PATH=$PATH" HOME=/home/tester go run ./tools cover
 
   build:
     needs: [changes, test]

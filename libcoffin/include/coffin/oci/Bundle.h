@@ -32,17 +32,6 @@ public:
     explicit Bundle(const std::filesystem::path& bundle_path);
 
     /**
-     * @name ~Bundle
-     * @brief Default destructor (Rule of Zero).
-     */
-    ~Bundle() = default;
-
-    Bundle(const Bundle&) = default;
-    Bundle& operator=(const Bundle&) = default;
-    Bundle(Bundle&&) = default;
-    Bundle& operator=(Bundle&&) = default;
-
-    /**
      * @name path
      * @brief Return the absolute path to the bundle directory.
      * @return Absolute path to the bundle directory.
@@ -71,9 +60,11 @@ private:
      */
     void validate() const;
 
-    std::filesystem::path bundle_path_; ///< Absolute path to the bundle directory.
+    /// @name bundle_path_
+    /// @brief Absolute path to the bundle directory.
+    std::filesystem::path bundle_path_;
 };
 
-} // namespace coffin::oci
+}  // namespace coffin::oci
 
-#endif // COFFIN_OCI_BUNDLE_H
+#endif  // COFFIN_OCI_BUNDLE_H

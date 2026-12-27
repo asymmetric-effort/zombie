@@ -74,7 +74,7 @@ func (s *Server) Start() error {
 	return nil
 }
 
-// Stop shuts down the server.
+// Stop shuts down the server. It does nothing if the server did not start.
 func (s *Server) Stop() {
 	s.mu.Lock()
 	if s.stopped {
@@ -82,11 +82,14 @@ func (s *Server) Stop() {
 		return
 	}
 	s.stopped = true
-	if s.listener != nil {
-		_ = s.listener.Close()
-	}
+	listener := s.listener
 	s.mu.Unlock()
-	<-s.done
+
+	// Only a server that started has a loop to wait for.
+	if listener != nil {
+		_ = listener.Close()
+		<-s.done
+	}
 }
 
 // acceptLoop accepts connections until the listener is closed.

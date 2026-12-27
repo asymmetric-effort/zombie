@@ -1,0 +1,51 @@
+---
+# All checks are enabled, and every warning is an error (ROADMAP.md § C++).
+# A check is disabled only if it conflicts with another check or with a rule
+# of the project. Each one has its reason here. Code never suppresses a warning.
+#
+# Conflicts with a rule of the project:
+#
+# llvmlibc-*: rules for the source of LLVM's own C library. They forbid system
+#   headers and other namespaces, but libcoffin is linked with glibc and libc++.
+# altera-*: rules for OpenCL kernels on FPGAs. They ask for unrolled loops and
+#   packed structures, but libcoffin runs on a CPU. They conflict with no rule,
+#   but they do not apply to this project. The project owner approved this.
+# fuchsia-default-arguments-calls: forbids calls of the standard library that
+#   use its default arguments, such as the constructors of std::ofstream.
+# cppcoreguidelines-pro-type-vararg, hicpp-vararg: forbid open(), prctl() and
+#   syscall(), which glibc declares as variadic and which libcoffin must call.
+# google-readability-avoid-underscore-in-googletest-name: forbids the prefixes
+#   unit_, integration_ and e2e_, which each test must have.
+#
+# cppcoreguidelines-use-enum-class: the C interface needs a plain enum, because
+#   C has no enum class. For all other files, go run ./tools lint has its own
+#   check that requires enum class.
+#
+# Conflicts with another check:
+#
+# modernize-use-trailing-return-type: requires what fuchsia-trailing-return
+#   forbids. It also cannot parse the headers of GoogleTest.
+# boost-use-ranges: requires Boost where modernize-use-ranges requires the
+#   standard library. Boost is not an approved package.
+# llvm-prefer-static-over-anonymous-namespace: requires static where
+#   misc-use-anonymous-namespace requires an anonymous namespace.
+Checks: >-
+  *,
+  -llvmlibc-*,
+  -altera-*,
+  -fuchsia-default-arguments-calls,
+  -cppcoreguidelines-pro-type-vararg,
+  -hicpp-vararg,
+  -cppcoreguidelines-use-enum-class,
+  -google-readability-avoid-underscore-in-googletest-name,
+  -modernize-use-trailing-return-type,
+  -boost-use-ranges,
+  -llvm-prefer-static-over-anonymous-namespace
+WarningsAsErrors: "*"
+HeaderFilterRegex: ".*/libcoffin/(include|src|test)/.*"
+CheckOptions:
+  # C cannot set the size of an enum, and coffin_errc is part of the C interface.
+  performance-enum-size.EnumIgnoreList: "::coffin_errc"
+  # modernize-deprecated-headers forbids these headers, but only signal.h has
+  # kill(), and glibc defines the macros of waitpid() first in stdlib.h.
+  misc-include-cleaner.IgnoreHeaders: "(signal|stdlib)\\.h"

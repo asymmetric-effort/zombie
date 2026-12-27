@@ -438,7 +438,7 @@ func TestProcessRuntimeKillDeadProcess(t *testing.T) {
 
 	id := []byte("kill-dead")
 	// Use /bin/true which exits immediately.
-	if err := pr.Create(id, []byte("/bin/true")); err != nil {
+	if err := pr.Create(id, []byte(helperBinaryPath(t))); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 
@@ -507,7 +507,7 @@ func TestProcessRuntimeStateStopped(t *testing.T) {
 	pr := NewProcessRuntime(ProcessRuntimeConfig{}).(*processRuntime)
 
 	id := []byte("state-stopped")
-	if err := pr.Create(id, []byte("/bin/true")); err != nil {
+	if err := pr.Create(id, []byte(helperBinaryPath(t))); err != nil {
 		t.Fatalf("Create() = %v", err)
 	}
 

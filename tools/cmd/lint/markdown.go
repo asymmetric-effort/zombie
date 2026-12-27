@@ -1,98 +1,183 @@
 package lint
 
 import (
+	"bytes"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
+	"unicode"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
+	"github.com/yuin/goldmark/text"
 )
 
-// checkMarkdown validates Markdown files for basic issues.
+// checkMarkdown validates the correctness and the format of Markdown files.
 func checkMarkdown(root string, files []string) []Failure {
-	var mdFiles []string
-	for _, f := range files {
-		if hasExtension(f, ".md") {
-			mdFiles = append(mdFiles, f)
-		}
-	}
-	if len(mdFiles) == 0 {
-		return nil
-	}
-
-	var failures []Failure
-	for _, f := range mdFiles {
-		failures = append(failures, validateMarkdown(root, f)...)
-	}
-	return failures
+	return checkEach(root, files, validateMarkdown, ".md")
 }
 
-// validateMarkdown performs basic validation on a Markdown file.
+// markdownFile has the state of the check of one file.
+type markdownFile struct {
+	root     string
+	rel      string
+	data     []byte
+	code     map[int]bool
+	level    int
+	failures []Failure
+}
+
+// validateMarkdown checks the headings, code blocks, links and tabs of a file.
 func validateMarkdown(root, rel string) []Failure {
-	data, err := os.ReadFile(filepath.Join(root, rel))
+	data, failures := readText(root, rel)
+	if failures != nil {
+		return failures
+	}
+
+	m := &markdownFile{root: root, rel: rel, data: data, code: map[int]bool{}}
+	// The walk never returns an error, because visit never does.
+	_ = ast.Walk(parseMarkdown(data), m.visit)
+
+	for i, line := range bytes.Split(data, []byte("\n")) {
+		if !m.code[i+1] && bytes.ContainsRune(line, '\t') {
+			m.fail(i+1, "tab character found (use spaces)")
+		}
+	}
+	return m.failures
+}
+
+// parseMarkdown returns the syntax tree of a Markdown file.
+func parseMarkdown(data []byte) ast.Node {
+	return goldmark.DefaultParser().Parse(text.NewReader(data))
+}
+
+// fail records a failure.
+func (m *markdownFile) fail(line int, message string) {
+	m.failures = append(m.failures, Failure{File: m.rel, Line: line, Message: message})
+}
+
+// visit checks one node of the syntax tree.
+func (m *markdownFile) visit(node ast.Node, entering bool) (ast.WalkStatus, error) {
+	if !entering {
+		return ast.WalkContinue, nil
+	}
+	switch n := node.(type) {
+	case *ast.Heading:
+		if n.Level > m.level+1 {
+			m.fail(lineAt(m.data, n.Pos()), fmt.Sprintf("heading of level %d after level %d", n.Level, m.level))
+		}
+		m.level = n.Level
+	case *ast.CodeBlock:
+		m.markCode(n.Lines())
+	case *ast.FencedCodeBlock:
+		m.markCode(n.Lines())
+		m.checkFence(n)
+	case *ast.Link:
+		m.checkLink(lineAt(m.data, n.Pos()), n.Destination)
+	case *ast.Image:
+		m.checkLink(lineAt(m.data, n.Pos()), n.Destination)
+	}
+	return ast.WalkContinue, nil
+}
+
+// markCode records the lines of a code block, which can have tabs.
+func (m *markdownFile) markCode(lines *text.Segments) {
+	for i := range lines.Len() {
+		m.code[lineAt(m.data, lines.At(i).Start)] = true
+	}
+}
+
+// checkFence checks that a fenced code block has an end. The parser ends an
+// open block at the end of the file.
+func (m *markdownFile) checkFence(block *ast.FencedCodeBlock) {
+	first := lineAt(m.data, block.Pos())
+	last := first + block.Lines().Len() + 1
+	lines := strings.Split(string(m.data), "\n")
+	if last <= len(lines) {
+		end := strings.TrimLeft(lines[last-1], " >")
+		if strings.HasPrefix(end, "```") || strings.HasPrefix(end, "~~~") {
+			return
+		}
+	}
+	m.fail(first, "code block has no end")
+}
+
+// checkLink checks that the target of a link in the repository exists.
+func (m *markdownFile) checkLink(line int, destination []byte) {
+	target, err := url.Parse(string(destination))
 	if err != nil {
-		return []Failure{{File: rel, Message: "cannot read file: " + err.Error()}}
+		m.fail(line, "invalid link: "+err.Error())
+		return
+	}
+	if target.Scheme != "" || target.Host != "" {
+		return
 	}
 
-	if !utf8.Valid(data) {
-		return []Failure{{File: rel, Message: "file is not valid UTF-8"}}
+	path, data := m.rel, m.data
+	if target.Path != "" {
+		path = filepath.Join(filepath.Dir(m.rel), target.Path)
+		if !filepath.IsLocal(path) {
+			m.fail(line, "link leaves the repository: "+target.Path)
+			return
+		}
+		if _, err := os.Stat(filepath.Join(m.root, path)); err != nil {
+			m.fail(line, "broken link: "+target.Path)
+			return
+		}
 	}
-
-	var failures []Failure
-	lines := strings.Split(string(data), "\n")
-
-	inFencedBlock := false
-	for i, line := range lines {
-		lineNo := i + 1
-
-		// Track fenced code blocks (``` or ~~~).
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFencedBlock = !inFencedBlock
-			continue
+	if target.Fragment == "" || !hasExtension(path, ".md") {
+		return
+	}
+	if path != m.rel {
+		var failures []Failure
+		if data, failures = readText(m.root, path); failures != nil {
+			m.failures = append(m.failures, failures...)
+			return
 		}
+	}
+	if !markdownAnchors(data)[target.Fragment] {
+		m.fail(line, "broken link: no heading #"+target.Fragment+" in "+path)
+	}
+}
 
-		// Skip checks inside fenced code blocks.
-		if inFencedBlock {
-			continue
-		}
-
-		// Skip indented code blocks (4+ spaces of indentation).
-		if strings.HasPrefix(line, "    ") || strings.HasPrefix(line, "\t") {
-			// Could be an indented code block.  To distinguish from
-			// regular nested lists we check if the previous non-empty
-			// line was blank or also indented.  For simplicity, skip
-			// tab checks for lines starting with a tab (they are
-			// likely indented code blocks).
-			if strings.HasPrefix(line, "\t") {
-				continue
+// markdownAnchors returns the anchors that GitHub gives to the headings.
+func markdownAnchors(data []byte) map[string]bool {
+	anchors := map[string]bool{}
+	_ = ast.Walk(parseMarkdown(data), func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if heading, ok := node.(*ast.Heading); ok && entering {
+			base := markdownAnchor(heading, data)
+			anchor := base
+			for i := 1; anchors[anchor]; i++ {
+				anchor = fmt.Sprintf("%s-%d", base, i)
 			}
+			anchors[anchor] = true
 		}
+		return ast.WalkContinue, nil
+	})
+	return anchors
+}
 
-		// Check for trailing whitespace (except blank lines).
-		if strings.TrimRight(line, " \t") != line && strings.TrimSpace(line) != "" {
-			// Markdown allows two trailing spaces for <br>.
-			stripped := strings.TrimRight(line, " ")
-			trailingSpaces := len(line) - len(stripped)
-			if trailingSpaces != 2 {
-				failures = append(failures, Failure{
-					File:    rel,
-					Line:    lineNo,
-					Message: "trailing whitespace",
-				})
-			}
+// markdownAnchor returns the anchor of a heading without a number: the text in
+// lowercase, with hyphens for spaces and without punctuation.
+func markdownAnchor(heading *ast.Heading, data []byte) string {
+	var title strings.Builder
+	_ = ast.Walk(heading, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
+		if part, ok := node.(*ast.Text); ok && entering {
+			title.Write(part.Value(data))
 		}
-
-		// Check for hard tabs (outside code blocks).
-		if strings.Contains(line, "\t") {
-			failures = append(failures, Failure{
-				File:    rel,
-				Line:    lineNo,
-				Message: "tab character found (use spaces)",
-			})
+		return ast.WalkContinue, nil
+	})
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == ' ':
+			return '-'
+		case r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r):
+			return unicode.ToLower(r)
 		}
-	}
-
-	return failures
+		return -1
+	}, title.String())
 }
 
 func init() {

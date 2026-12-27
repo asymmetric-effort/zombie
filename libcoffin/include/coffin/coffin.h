@@ -13,7 +13,10 @@
 #define COFFIN_COFFIN_H
 
 #ifdef __cplusplus
+#include <cstdint>
 extern "C" {
+#else
+#include <stdint.h>
 #endif
 
 /**
@@ -31,38 +34,38 @@ enum coffin_errc {
 /**
  * @name coffin_create
  * @brief Create a container without starting its binary.
- * @param id Null-terminated container identifier.
+ * @param container_id Null-terminated container identifier.
  * @param bundle_path Null-terminated path to the OCI bundle directory.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_create(const char* id, const char* bundle_path);
+int coffin_create(const char* container_id, const char* bundle_path);
 
 /**
  * @name coffin_start
  * @brief Start the binary in a previously created container.
- * @param id Null-terminated container identifier.
+ * @param container_id Null-terminated container identifier.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_start(const char* id);
+int coffin_start(const char* container_id);
 
 /**
  * @name coffin_run
  * @brief Create and start a container in one step.
- * @param id Null-terminated container identifier.
+ * @param container_id Null-terminated container identifier.
  * @param bundle_path Null-terminated path to the OCI bundle directory.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_run(const char* id, const char* bundle_path);
+int coffin_run(const char* container_id, const char* bundle_path);
 
 /**
  * @name coffin_state
  * @brief Report the state of a container.
- * @param id Null-terminated container identifier.
+ * @param container_id Null-terminated container identifier.
  * @param out_buf Buffer to receive the JSON state.
  * @param buf_len Length of the output buffer.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_state(const char* id, char* out_buf, int buf_len);
+int coffin_state(const char* container_id, char* out_buf, int buf_len);
 
 /**
  * @name coffin_list
@@ -76,39 +79,55 @@ int coffin_list(char* out_buf, int buf_len);
 /**
  * @name coffin_kill
  * @brief Send a signal to a container.
- * @param id Null-terminated container identifier.
+ * @param container_id Null-terminated container identifier.
  * @param signal Signal number to send (e.g. SIGKILL).
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_kill(const char* id, int signal);
+int coffin_kill(const char* container_id, int signal);
 
 /**
  * @name coffin_delete
  * @brief Remove a container and all of its resources.
- * @param id Null-terminated container identifier.
+ * @param container_id Null-terminated container identifier.
  * @param force Non-zero to also stop a running container.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_delete(const char* id, int force);
+int coffin_delete(const char* container_id, int force);
 
 /**
  * @name coffin_set_memory_limit
  * @brief Set the cgroup v2 memory limit for a container.
- * @param id Null-terminated container identifier.
+ * @param container_id Null-terminated container identifier.
  * @param bytes Memory limit in bytes (0 for unlimited).
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_set_memory_limit(const char* id, unsigned long long bytes);
+int coffin_set_memory_limit(const char* container_id, uint64_t bytes);
+
+/**
+ * @name coffin_cpu_limit
+ * @brief The CPU time that a container can use in each period.
+ */
+struct coffin_cpu_limit {
+    /**
+     * @name quota_usec
+     * @brief CPU time in microseconds.
+     */
+    uint64_t quota_usec;
+    /**
+     * @name period_usec
+     * @brief Length of the period in microseconds.
+     */
+    uint64_t period_usec;
+};
 
 /**
  * @name coffin_set_cpu_limit
  * @brief Set the cgroup v2 CPU bandwidth limit for a container.
- * @param id Null-terminated container identifier.
- * @param quota_usec CPU quota in microseconds per period.
- * @param period_usec CPU period in microseconds.
+ * @param container_id Null-terminated container identifier.
+ * @param limit The limit to set.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_set_cpu_limit(const char* id, unsigned long long quota_usec, unsigned long long period_usec);
+int coffin_set_cpu_limit(const char* container_id, const struct coffin_cpu_limit* limit);
 
 /**
  * @name coffin_send_fd
@@ -147,7 +166,7 @@ int coffin_set_log_socket(const char* path);
 int coffin_set_stats_socket(const char* path);
 
 #ifdef __cplusplus
-} // extern "C"
+}  // extern "C"
 #endif
 
-#endif // COFFIN_COFFIN_H
+#endif  // COFFIN_COFFIN_H

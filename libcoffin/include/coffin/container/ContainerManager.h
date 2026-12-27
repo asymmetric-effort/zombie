@@ -9,7 +9,8 @@
 #define COFFIN_CONTAINER_CONTAINERMANAGER_H
 
 #include "coffin/container/Container.h"
-#include <functional>
+
+#include <filesystem>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -27,56 +28,39 @@ namespace coffin::container {
 class ContainerManager {
 public:
     /**
-     * @name ContainerManager
-     * @brief Default constructor.
-     */
-    ContainerManager() = default;
-
-    /**
-     * @name ~ContainerManager
-     * @brief Default destructor.
-     */
-    ~ContainerManager() = default;
-
-    ContainerManager(const ContainerManager&) = delete;
-    ContainerManager& operator=(const ContainerManager&) = delete;
-    ContainerManager(ContainerManager&&) = delete;
-    ContainerManager& operator=(ContainerManager&&) = delete;
-
-    /**
      * @name create
      * @brief Create a container without starting it.
-     * @param id Unique container identifier.
+     * @param container_id Unique container identifier.
      * @param bundle_path Path to the OCI bundle directory.
      * @throws coffin::CoffinException if the ID already exists or the bundle is invalid.
      */
-    void create(const std::string& id, const std::string& bundle_path);
+    void create(const std::string& container_id, const std::filesystem::path& bundle_path);
 
     /**
      * @name start
      * @brief Start a previously created container.
-     * @param id Container identifier.
+     * @param container_id Container identifier.
      * @throws coffin::CoffinException if the container is not found or not in created state.
      */
-    void start(const std::string& id);
+    void start(const std::string& container_id);
 
     /**
      * @name run
      * @brief Create and start a container in one step.
-     * @param id Unique container identifier.
+     * @param container_id Unique container identifier.
      * @param bundle_path Path to the OCI bundle directory.
      * @throws coffin::CoffinException if the ID already exists or the bundle is invalid.
      */
-    void run(const std::string& id, const std::string& bundle_path);
+    void run(const std::string& container_id, const std::filesystem::path& bundle_path);
 
     /**
      * @name state
      * @brief Return the state of a container as a string.
-     * @param id Container identifier.
+     * @param container_id Container identifier.
      * @return State string ("created", "running", or "stopped").
      * @throws coffin::CoffinException if the container is not found.
      */
-    [[nodiscard]] std::string state(const std::string& id);
+    [[nodiscard]] std::string state(const std::string& container_id);
 
     /**
      * @name list
@@ -88,35 +72,39 @@ public:
     /**
      * @name kill
      * @brief Send a signal to a container (placeholder).
-     * @param id Container identifier.
+     * @param container_id Container identifier.
      * @param signal Signal number to send.
      * @throws coffin::CoffinException if the container is not found or not running.
      */
-    void kill(const std::string& id, int signal);
+    void kill(const std::string& container_id, int signal);
 
     /**
      * @name remove
      * @brief Remove a container from the registry.
-     * @param id Container identifier.
+     * @param container_id Container identifier.
      * @param force If true, stop a running container before removing.
      * @throws coffin::CoffinException if the container is not found, or is running and force is false.
      */
-    void remove(const std::string& id, bool force);
+    void remove(const std::string& container_id, bool force);
 
 private:
     /**
      * @name findContainer
      * @brief Look up a container by ID (caller must hold mutex_).
-     * @param id Container identifier.
+     * @param container_id Container identifier.
      * @return Iterator to the container entry.
      * @throws coffin::CoffinException if the container is not found.
      */
-    std::unordered_map<std::string, Container>::iterator findContainer(const std::string& id);
+    std::unordered_map<std::string, Container>::iterator findContainer(const std::string& container_id);
 
-    std::mutex mutex_;                                        ///< Protects the container registry.
-    std::unordered_map<std::string, Container> containers_;   ///< Container registry keyed by ID.
+    /// @name mutex_
+    /// @brief Protects the container registry.
+    std::mutex mutex_;
+    /// @name containers_
+    /// @brief Container registry keyed by ID.
+    std::unordered_map<std::string, Container> containers_;
 };
 
-} // namespace coffin::container
+}  // namespace coffin::container
 
-#endif // COFFIN_CONTAINER_CONTAINERMANAGER_H
+#endif  // COFFIN_CONTAINER_CONTAINERMANAGER_H

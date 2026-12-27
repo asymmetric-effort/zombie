@@ -22,23 +22,6 @@ namespace coffin::ns {
 class IpcNamespace {
 public:
     /**
-     * @name IpcNamespace
-     * @brief Default constructor.
-     */
-    IpcNamespace() = default;
-
-    /**
-     * @name ~IpcNamespace
-     * @brief Default destructor.
-     */
-    ~IpcNamespace() = default;
-
-    IpcNamespace(const IpcNamespace&) = delete;
-    IpcNamespace& operator=(const IpcNamespace&) = delete;
-    IpcNamespace(IpcNamespace&&) = default;
-    IpcNamespace& operator=(IpcNamespace&&) = default;
-
-    /**
      * @name setup
      * @brief Create the IPC namespace via unshare(CLONE_NEWIPC).
      * @throws coffin::CoffinException on failure.
@@ -53,10 +36,12 @@ public:
     [[nodiscard]] bool isSetUp() const noexcept;
 
 private:
-    bool is_set_up_ = false; ///< Whether setup() has been called.
+    /// @name is_set_up_
+    /// @brief Whether setup() has been called.
+    bool is_set_up_ = false;
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_IPCNAMESPACE_H
+#endif  // __linux__
+#endif  // COFFIN_NS_IPCNAMESPACE_H

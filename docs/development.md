@@ -118,7 +118,7 @@ Every command returns a non-zero exit code on failure and reports each problem w
 | Check | What it covers |
 |---|---|
 | Go | `gofmt` and `go vet` |
-| C++ | clang-tidy and cppcheck (strictest settings, all checks, warnings are errors) |
+| C++ | clang-tidy and cppcheck (strictest settings, all checks, warnings are errors), clang-format, the Doxygen comments, and no definitions in headers |
 | CMake | Correctness and format of CMakeLists.txt and modules |
 | Protobuf | Correctness and format of .proto files |
 | YAML | Correctness and format |
@@ -129,6 +129,12 @@ Every command returns a non-zero exit code on failure and reports each problem w
 | Third-party packages | Exact version and permitted license for each package |
 
 Every type of file in the repository has a linter. Plain text files (LICENSE, .gitignore) are checked for encoding, line endings and trailing spaces. Lint fails if it finds a file type with no linter.
+
+A missing tool fails lint, because the files were not checked. Lint needs `clang-format`, `clang-tidy` and `clang-query` of LLVM 21, `cppcheck` 2.19, `cmake`, `ninja` and `protoc`. The Ubuntu 26.04 packages have these versions, and CI uses that release.
+
+Lint checks C++ only on Linux, because most of libcoffin compiles only there. On another system, run lint in a Linux container.
+
+The configuration of the C++ tools is in `.clang-format`, `.clang-tidy` and `.cppcheck`. Each check that is off has a written reason there. Code never suppresses a warning.
 
 ### Build steps
 

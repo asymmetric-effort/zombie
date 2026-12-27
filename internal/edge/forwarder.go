@@ -18,6 +18,10 @@ const (
 
 	// frameLenSize is the size of the length prefix (4 bytes, big-endian).
 	frameLenSize = 4
+
+	// maxFrameSize is the maximum size of an encoded frame: a payload of
+	// 64 KiB and the other fields. zombied has the same limit.
+	maxFrameSize = 64*1024 + 1024
 )
 
 // Errors returned by the forwarder.
@@ -27,6 +31,10 @@ var (
 
 	// ErrForwarderClosed is returned when the forwarder has been closed.
 	ErrForwarderClosed = errors.New("edge forwarder: closed")
+
+	// ErrFrameTooLarge is returned when a peer announces a frame that is
+	// larger than maxFrameSize.
+	ErrFrameTooLarge = errors.New("edge forwarder: frame too large")
 )
 
 // ZombiedForwarder implements the HostForwarder interface. It connects
@@ -83,6 +91,9 @@ func readProtoFrame(conn net.Conn) (*framepb.Frame, error) {
 		return nil, err
 	}
 	length := binary.BigEndian.Uint32(lenBuf)
+	if length > maxFrameSize {
+		return nil, ErrFrameTooLarge
+	}
 	data := make([]byte, length)
 	if _, err := io.ReadFull(conn, data); err != nil {
 		return nil, err

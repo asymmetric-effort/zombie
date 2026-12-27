@@ -10,9 +10,26 @@
 
 #ifdef __linux__
 
+#include <cstdint>
 #include <sys/types.h>
 
 namespace coffin::ns {
+
+/**
+ * @name IdMapping
+ * @brief A range of user or group identifiers of a container on the host.
+ */
+struct IdMapping {
+    /// @name container_id
+    /// @brief First identifier in the container.
+    std::uint32_t container_id = 0;
+    /// @name host_id
+    /// @brief First identifier on the host.
+    std::uint32_t host_id = 0;
+    /// @name count
+    /// @brief Number of identifiers.
+    std::uint32_t count = 1;
+};
 
 /**
  * @name UserNamespace
@@ -26,21 +43,16 @@ class UserNamespace {
 public:
     /**
      * @name UserNamespace
+     * @brief Construct a UserNamespace mapper for the current process.
+     */
+    UserNamespace();
+
+    /**
+     * @name UserNamespace
      * @brief Construct a UserNamespace mapper for the given process.
      * @param pid The process ID whose namespace mappings to write. Use 0 for self.
      */
-    explicit UserNamespace(pid_t pid = 0);
-
-    /**
-     * @name ~UserNamespace
-     * @brief Default destructor.
-     */
-    ~UserNamespace() = default;
-
-    UserNamespace(const UserNamespace&) = delete;
-    UserNamespace& operator=(const UserNamespace&) = delete;
-    UserNamespace(UserNamespace&&) = default;
-    UserNamespace& operator=(UserNamespace&&) = default;
+    explicit UserNamespace(pid_t pid);
 
     /**
      * @name setup
@@ -52,7 +64,7 @@ public:
      *
      * @throws coffin::CoffinException on failure to write mappings.
      */
-    void setup();
+    void setup() const;
 
     /**
      * @name hostUid
@@ -71,22 +83,20 @@ public:
     /**
      * @name writeUidMap
      * @brief Write the uid_map file for the target process.
-     * @param container_uid The UID inside the container.
-     * @param host_uid The UID on the host.
-     * @param range The number of UIDs to map.
+     * @param pid Target process ID.
+     * @param mapping The identifiers to map.
      * @throws coffin::CoffinException on write failure.
      */
-    static void writeUidMap(pid_t pid, uid_t container_uid, uid_t host_uid, int range);
+    static void writeUidMap(pid_t pid, const IdMapping& mapping);
 
     /**
      * @name writeGidMap
      * @brief Write the gid_map file for the target process.
-     * @param container_gid The GID inside the container.
-     * @param host_gid The GID on the host.
-     * @param range The number of GIDs to map.
+     * @param pid Target process ID.
+     * @param mapping The identifiers to map.
      * @throws coffin::CoffinException on write failure.
      */
-    static void writeGidMap(pid_t pid, gid_t container_gid, gid_t host_gid, int range);
+    static void writeGidMap(pid_t pid, const IdMapping& mapping);
 
     /**
      * @name denySetgroups
@@ -97,12 +107,18 @@ public:
     static void denySetgroups(pid_t pid);
 
 private:
-    pid_t pid_;     ///< Target process ID (0 means self).
-    uid_t host_uid_; ///< Host user's real UID.
-    gid_t host_gid_; ///< Host user's real GID.
+    /// @name pid_
+    /// @brief Target process ID (0 means self).
+    pid_t pid_;
+    /// @name host_uid_
+    /// @brief Host user's real UID.
+    uid_t host_uid_;
+    /// @name host_gid_
+    /// @brief Host user's real GID.
+    gid_t host_gid_;
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_USERNAMESPACE_H
+#endif  // __linux__
+#endif  // COFFIN_NS_USERNAMESPACE_H

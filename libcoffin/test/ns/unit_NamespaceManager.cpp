@@ -5,10 +5,14 @@
 
 #ifdef __linux__
 
-#include "coffin/ns/NamespaceManager.h"
 #include "coffin/common/exceptions/CoffinException.h"
+#include "coffin/ns/NamespaceManager.h"
+#include "coffin/test/ChildProcess.h"
+
 #include <gtest/gtest.h>
+
 #include <filesystem>
+#include <unistd.h>
 
 /**
  * @name unit_NamespaceManager_Construction
@@ -16,7 +20,7 @@
  */
 TEST(NamespaceManagerTest, unit_NamespaceManager_Construction) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr";
-    coffin::ns::NamespaceManager mgr(rootfs, "test-host");
+    coffin::ns::NamespaceManager const mgr(rootfs, "test-host");
 
     EXPECT_FALSE(mgr.isSetUp());
     EXPECT_EQ(mgr.utsNamespace().hostname(), "test-host");
@@ -29,7 +33,7 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_Construction) {
  */
 TEST(NamespaceManagerTest, unit_NamespaceManager_DefaultHostname) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr2";
-    coffin::ns::NamespaceManager mgr(rootfs);
+    coffin::ns::NamespaceManager const mgr(rootfs);
 
     EXPECT_EQ(mgr.utsNamespace().hostname(), "coffin");
 }
@@ -42,33 +46,28 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_AddBindMount) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr3";
     coffin::ns::NamespaceManager mgr(rootfs);
 
-    EXPECT_NO_THROW(mgr.addBindMount("/tmp", "/mnt/host_tmp", true));
+    EXPECT_NO_THROW(mgr.addBindMount({.source = "/tmp", .target = "/mnt/host_tmp", .read_only = true}));
 }
 
 /**
- * @name unit_NamespaceManager_SetupGraceful
- * @brief Verify that setup() completes gracefully even without privileges.
+ * @name unit_NamespaceManager_SetupFailsClosed
+ * @brief Verify that setup() reports a failure and does not hide it.
  *
- * In a Docker container, most namespace operations require privileges
- * and will be skipped. The manager should still mark itself as set up.
+ * The root filesystem does not exist, so the setup fails with and without
+ * privileges. It runs in a child process, because it changes the namespaces of
+ * its process.
  */
-TEST(NamespaceManagerTest, unit_NamespaceManager_SetupGraceful) {
-    auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr_setup";
-    std::filesystem::create_directories(rootfs);
-
-    coffin::ns::NamespaceManager mgr(rootfs, "coffin-test");
-
-    // setup() should complete without throwing, even if individual
-    // namespaces fail due to insufficient privileges.
-    try {
-        mgr.setup();
-        EXPECT_TRUE(mgr.isSetUp());
-    } catch (const coffin::CoffinException&) {
-        // If even the graceful path fails, that is acceptable in
-        // very restricted environments.
-    }
-
-    std::filesystem::remove_all(rootfs);
+TEST(NamespaceManagerTest, unit_NamespaceManager_SetupFailsClosed) {
+    const int result = coffin::test::runInChild([] {
+        coffin::ns::NamespaceManager manager("/nonexistent/coffin-rootfs", "coffin-test");
+        try {
+            manager.setup();
+        } catch (const coffin::CoffinException&) {
+            return manager.isSetUp() ? 2 : 0;
+        }
+        return 1;
+    });
+    EXPECT_EQ(result, 0) << "1: setup() did not throw, 2: isSetUp() is true after a failure";
 }
 
 /**
@@ -77,7 +76,7 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_SetupGraceful) {
  */
 TEST(NamespaceManagerTest, unit_NamespaceManager_AccessNamespaces) {
     auto rootfs = std::filesystem::temp_directory_path() / "coffin_test_nsmgr_access";
-    coffin::ns::NamespaceManager mgr(rootfs, "myhost");
+    coffin::ns::NamespaceManager const mgr(rootfs, "myhost");
 
     // All namespaces should be accessible before setup.
     EXPECT_FALSE(mgr.pidNamespace().isSetUp());
@@ -85,4 +84,4 @@ TEST(NamespaceManagerTest, unit_NamespaceManager_AccessNamespaces) {
     EXPECT_EQ(mgr.userNamespace().hostUid(), getuid());
 }
 
-#endif // __linux__
+#endif  // __linux__

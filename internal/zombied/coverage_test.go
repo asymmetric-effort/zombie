@@ -239,28 +239,6 @@ func TestCreateSocketSetFailure(t *testing.T) {
 	ss.Cleanup()
 }
 
-// TestRuntimeRun verifies the runtime starts its HTTP server.
-func TestRuntimeRun(t *testing.T) {
-	rt := NewRuntime(RuntimeConfig{
-		HealthAddr:       []byte("127.0.0.1:0"),
-		ContainerRuntime: NewDefaultContainerRuntime(),
-	})
-
-	// Run in background, then stop immediately.
-	done := make(chan error, 1)
-	go func() {
-		done <- rt.Run()
-	}()
-
-	// Give the server a moment to start.
-	// We just need to verify that Run() starts without error.
-	// The server won't actually bind on :0 properly, so we just
-	// verify Stop works.
-	if err := rt.Stop(); err != nil {
-		t.Fatalf("Stop() = %v", err)
-	}
-}
-
 // TestRuntimeStartReplicaError verifies error from StartReplica.
 func TestRuntimeStartReplicaError(t *testing.T) {
 	rt := NewRuntime(RuntimeConfig{

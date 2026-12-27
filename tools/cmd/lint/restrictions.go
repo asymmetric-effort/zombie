@@ -51,19 +51,13 @@ func checkRestrictions(root string, files []string) []Failure {
 
 		// Check forbidden extensions.
 		if kind, ok := restrictedExtensions[ext]; ok {
-			failures = append(failures, Failure{
-				File:    f,
-				Message: "restricted file type: " + kind,
-			})
+			failures = append(failures, fileFailure(f, "restricted file type: "+kind))
 			continue
 		}
 
 		// Check forbidden basenames.
 		if kind, ok := restrictedBasenames[base]; ok {
-			failures = append(failures, Failure{
-				File:    f,
-				Message: "restricted file type: " + kind,
-			})
+			failures = append(failures, fileFailure(f, "restricted file type: "+kind))
 			continue
 		}
 
@@ -73,6 +67,7 @@ func checkRestrictions(root string, files []string) []Failure {
 		}
 		data, err := os.ReadFile(filepath.Join(root, f))
 		if err != nil {
+			failures = append(failures, fileFailure(f, "cannot read file: "+err.Error()))
 			continue
 		}
 		if len(data) < 2 || data[0] != '#' || data[1] != '!' {

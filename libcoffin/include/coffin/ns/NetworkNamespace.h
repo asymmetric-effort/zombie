@@ -23,23 +23,6 @@ namespace coffin::ns {
 class NetworkNamespace {
 public:
     /**
-     * @name NetworkNamespace
-     * @brief Default constructor.
-     */
-    NetworkNamespace() = default;
-
-    /**
-     * @name ~NetworkNamespace
-     * @brief Default destructor.
-     */
-    ~NetworkNamespace() = default;
-
-    NetworkNamespace(const NetworkNamespace&) = delete;
-    NetworkNamespace& operator=(const NetworkNamespace&) = delete;
-    NetworkNamespace(NetworkNamespace&&) = default;
-    NetworkNamespace& operator=(NetworkNamespace&&) = default;
-
-    /**
      * @name setup
      * @brief Create the network namespace via unshare(CLONE_NEWNET).
      * @throws coffin::CoffinException on failure.
@@ -54,10 +37,12 @@ public:
     [[nodiscard]] bool isSetUp() const noexcept;
 
 private:
-    bool is_set_up_ = false; ///< Whether setup() has been called.
+    /// @name is_set_up_
+    /// @brief Whether setup() has been called.
+    bool is_set_up_ = false;
 };
 
-} // namespace coffin::ns
+}  // namespace coffin::ns
 
-#endif // __linux__
-#endif // COFFIN_NS_NETWORKNAMESPACE_H
+#endif  // __linux__
+#endif  // COFFIN_NS_NETWORKNAMESPACE_H

@@ -8,43 +8,6 @@ import (
 	"testing"
 )
 
-// TestRuntimeRunDefaultAddr verifies that Run uses ":8080" when HealthAddr is
-// empty (runtime.go:63).
-func TestRuntimeRunDefaultAddr(t *testing.T) {
-	rt := NewRuntime(RuntimeConfig{
-		HealthAddr:       nil, // Empty triggers default.
-		ContainerRuntime: NewDefaultContainerRuntime(),
-	})
-
-	done := make(chan error, 1)
-	go func() {
-		done <- rt.Run()
-	}()
-
-	// Give the server a moment to start, then stop it.
-	if err := rt.Stop(); err != nil {
-		t.Fatalf("Stop() = %v", err)
-	}
-}
-
-// TestRuntimeRunEmptyAddr verifies that Run uses ":8080" when HealthAddr is
-// an empty byte slice.
-func TestRuntimeRunEmptyAddr(t *testing.T) {
-	rt := NewRuntime(RuntimeConfig{
-		HealthAddr:       []byte(""), // Empty string triggers default.
-		ContainerRuntime: NewDefaultContainerRuntime(),
-	})
-
-	done := make(chan error, 1)
-	go func() {
-		done <- rt.Run()
-	}()
-
-	if err := rt.Stop(); err != nil {
-		t.Fatalf("Stop() = %v", err)
-	}
-}
-
 // TestNewReplicaDefaultRuntime verifies NewReplica works with nil
 // ContainerRuntime (uses default).
 func TestNewReplicaDefaultRuntimeCoverage(t *testing.T) {

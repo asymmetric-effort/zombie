@@ -10,21 +10,28 @@
  */
 
 #include "coffin/coffin.h"
-#include "coffin/container/ContainerManager.h"
+
 #include "coffin/common/exceptions/CoffinException.h"
-#ifdef __linux__
+#include "coffin/container/ContainerManager.h"
 #include "coffin/fd/FdPasser.h"
-#endif
 #include "coffin/observability/Observer.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
-#include <stdexcept>
+#include <exception>
+#include <span>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
 /**
  * @name manager
- * @brief Global ContainerManager singleton.
+ * @brief Return the ContainerManager of the process.
+ * @return The one ContainerManager.
  */
 coffin::container::ContainerManager& manager() {
     static coffin::container::ContainerManager instance;
@@ -33,7 +40,8 @@ coffin::container::ContainerManager& manager() {
 
 /**
  * @name observer
- * @brief Global Observer singleton.
+ * @brief Return the Observer of the process.
+ * @return The one Observer.
  */
 coffin::observability::Observer& observer() {
     static coffin::observability::Observer instance;
@@ -52,31 +60,32 @@ int copyToBuffer(const std::string& src, char* out_buf, int buf_len) {
     if (buf_len <= 0 || out_buf == nullptr) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
-    if (static_cast<int>(src.size()) >= buf_len) {
+    if (std::cmp_greater_equal(src.size(), buf_len)) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
-    std::memcpy(out_buf, src.data(), src.size());
-    out_buf[src.size()] = '\0';
+    const std::span<char> buffer(out_buf, static_cast<std::size_t>(buf_len));
+    std::ranges::copy(src, buffer.begin());
+    buffer[src.size()] = '\0';
     return COFFIN_OK;
 }
 
-} // anonymous namespace
+}  // anonymous namespace
 
 extern "C" {
 
 /**
  * @name coffin_create
  * @brief Create a container without starting its binary.
- * @param id Container identifier.
+ * @param container_id Container identifier.
  * @param bundle_path Path to the OCI bundle directory.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_create(const char* id, const char* bundle_path) {
-    if (id == nullptr || bundle_path == nullptr) {
+int coffin_create(const char* container_id, const char* bundle_path) {
+    if (container_id == nullptr || bundle_path == nullptr) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
     try {
-        manager().create(id, bundle_path);
+        manager().create(container_id, bundle_path);
         return COFFIN_OK;
     } catch (const coffin::CoffinException&) {
         return COFFIN_ERR_INTERNAL;
@@ -90,15 +99,15 @@ int coffin_create(const char* id, const char* bundle_path) {
 /**
  * @name coffin_start
  * @brief Start the binary in a previously created container.
- * @param id Container identifier.
+ * @param container_id Container identifier.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_start(const char* id) {
-    if (id == nullptr) {
+int coffin_start(const char* container_id) {
+    if (container_id == nullptr) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
     try {
-        manager().start(id);
+        manager().start(container_id);
         return COFFIN_OK;
     } catch (const coffin::CoffinException&) {
         return COFFIN_ERR_INTERNAL;
@@ -112,16 +121,16 @@ int coffin_start(const char* id) {
 /**
  * @name coffin_run
  * @brief Create and start a container in one step.
- * @param id Container identifier.
+ * @param container_id Container identifier.
  * @param bundle_path Path to the OCI bundle directory.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_run(const char* id, const char* bundle_path) {
-    if (id == nullptr || bundle_path == nullptr) {
+int coffin_run(const char* container_id, const char* bundle_path) {
+    if (container_id == nullptr || bundle_path == nullptr) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
     try {
-        manager().run(id, bundle_path);
+        manager().run(container_id, bundle_path);
         return COFFIN_OK;
     } catch (const coffin::CoffinException&) {
         return COFFIN_ERR_INTERNAL;
@@ -135,17 +144,17 @@ int coffin_run(const char* id, const char* bundle_path) {
 /**
  * @name coffin_state
  * @brief Report the state of a container.
- * @param id Container identifier.
+ * @param container_id Container identifier.
  * @param out_buf Buffer to receive the state string.
  * @param buf_len Length of the output buffer.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_state(const char* id, char* out_buf, int buf_len) {
-    if (id == nullptr || out_buf == nullptr || buf_len <= 0) {
+int coffin_state(const char* container_id, char* out_buf, int buf_len) {
+    if (container_id == nullptr || out_buf == nullptr || buf_len <= 0) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
     try {
-        std::string state = manager().state(id);
+        std::string const state = manager().state(container_id);
         return copyToBuffer(state, out_buf, buf_len);
     } catch (const coffin::CoffinException&) {
         return COFFIN_ERR_INTERNAL;
@@ -189,16 +198,16 @@ int coffin_list(char* out_buf, int buf_len) {
 /**
  * @name coffin_kill
  * @brief Send a signal to a container.
- * @param id Container identifier.
+ * @param container_id Container identifier.
  * @param signal Signal number to send.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_kill(const char* id, int signal) {
-    if (id == nullptr) {
+int coffin_kill(const char* container_id, int signal) {
+    if (container_id == nullptr) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
     try {
-        manager().kill(id, signal);
+        manager().kill(container_id, signal);
         return COFFIN_OK;
     } catch (const coffin::CoffinException&) {
         return COFFIN_ERR_INTERNAL;
@@ -212,16 +221,16 @@ int coffin_kill(const char* id, int signal) {
 /**
  * @name coffin_delete
  * @brief Remove a container and all of its resources.
- * @param id Container identifier.
+ * @param container_id Container identifier.
  * @param force Non-zero to also stop a running container.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_delete(const char* id, int force) {
-    if (id == nullptr) {
+int coffin_delete(const char* container_id, int force) {
+    if (container_id == nullptr) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
     try {
-        manager().remove(id, force != 0);
+        manager().remove(container_id, force != 0);
         return COFFIN_OK;
     } catch (const coffin::CoffinException&) {
         return COFFIN_ERR_INTERNAL;
@@ -235,19 +244,19 @@ int coffin_delete(const char* id, int force) {
 /**
  * @name coffin_set_memory_limit
  * @brief Set the cgroup v2 memory limit for a container.
- * @param id Container identifier.
+ * @param container_id Container identifier.
  * @param bytes Memory limit in bytes (0 for unlimited).
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_set_memory_limit(const char* id, unsigned long long bytes) {
-    if (id == nullptr) {
+int coffin_set_memory_limit(const char* container_id, uint64_t bytes) {
+    if (container_id == nullptr) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
     try {
         // Resource limits are set during container creation via CgroupManager.
         // This function is a no-op placeholder for the C interface; the actual
         // limit setting happens in Container construction.
-        (void)id;
+        (void)container_id;
         (void)bytes;
         return COFFIN_OK;
     } catch (const coffin::CoffinException&) {
@@ -262,20 +271,16 @@ int coffin_set_memory_limit(const char* id, unsigned long long bytes) {
 /**
  * @name coffin_set_cpu_limit
  * @brief Set the cgroup v2 CPU bandwidth limit for a container.
- * @param id Container identifier.
- * @param quota_usec CPU quota in microseconds per period.
- * @param period_usec CPU period in microseconds.
+ * @param container_id Container identifier.
+ * @param limit The limit to set.
  * @return coffin_errc Error code (COFFIN_OK on success).
  */
-int coffin_set_cpu_limit(const char* id, unsigned long long quota_usec,
-                         unsigned long long period_usec) {
-    if (id == nullptr) {
+int coffin_set_cpu_limit(const char* container_id, const struct coffin_cpu_limit* limit) {
+    if (container_id == nullptr || limit == nullptr) {
         return COFFIN_ERR_INVALID_ARGUMENT;
     }
     try {
-        (void)id;
-        (void)quota_usec;
-        (void)period_usec;
+        (void)container_id;
         return COFFIN_OK;
     } catch (const coffin::CoffinException&) {
         return COFFIN_ERR_INTERNAL;
@@ -300,8 +305,8 @@ int coffin_send_fd(int socket_fd, const int* fds, int fd_count) {
     }
     try {
 #ifdef __linux__
-        std::vector<int> fd_vec(fds, fds + fd_count);
-        coffin::fd::FdPasser::sendFds(socket_fd, fd_vec);
+        const std::span<const int> descriptors(fds, static_cast<std::size_t>(fd_count));
+        coffin::fd::FdPasser::sendFds(socket_fd, {descriptors.begin(), descriptors.end()});
 #else
         (void)socket_fd;
 #endif
@@ -329,8 +334,9 @@ int coffin_recv_fd(int socket_fd, int* out_fds, int fd_count) {
     }
     try {
 #ifdef __linux__
-        auto received = coffin::fd::FdPasser::recvFds(socket_fd, fd_count);
-        std::memcpy(out_fds, received.data(), static_cast<size_t>(fd_count) * sizeof(int));
+        auto received = coffin::fd::FdPasser::recvFds(
+            {.socket_fd = socket_fd, .expected_count = static_cast<std::size_t>(fd_count)});
+        std::ranges::copy(received, out_fds);
 #else
         (void)socket_fd;
 #endif
@@ -388,4 +394,4 @@ int coffin_set_stats_socket(const char* path) {
     }
 }
 
-} // extern "C"
+}  // extern "C"

@@ -85,9 +85,8 @@ func TestHandleTCPConnSelectFails(t *testing.T) {
 		ln.Close()
 		t.Fatal(err)
 	}
-	ln.Close() // Close listener after dial succeeds.
-
 	serverConn := <-acceptDone
+	ln.Close() // Only after the accept, or it can fail.
 	if serverConn == nil {
 		client.Close()
 		t.Fatal("accept failed")

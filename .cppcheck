@@ -1,0 +1,12 @@
+# Messages that cppcheck does not report. Every other message is a failure
+# (ROADMAP.md § C++). Each one has its reason here.
+#
+# Conflicts with the rules for third-party code: cppcheck does not read the
+# headers of the system, and its manual says that it does not need them.
+missingIncludeSystem
+# Not a defect: a summary of the checks that ran.
+checkersReport
+# Conflicts with the rule that tests use GoogleTest: its TEST macro registers
+# each test function, and cppcheck sees no call. The compiler still reports
+# unused functions in the tests. The library has no exception.
+unusedFunction:libcoffin/test/*

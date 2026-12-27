@@ -14,7 +14,7 @@ import (
 type Failure struct {
 	// File is the path relative to the repository root.
 	File string
-	// Line is the 1-based line number, or 0 when unknown.
+	// Line is the 1-based line number. A failure of a whole file has line 1.
 	Line int
 	// Message describes the violation.
 	Message string
@@ -22,10 +22,7 @@ type Failure struct {
 
 // String formats the failure for human consumption.
 func (f Failure) String() string {
-	if f.Line > 0 {
-		return fmt.Sprintf("%s:%d: %s", f.File, f.Line, f.Message)
-	}
-	return fmt.Sprintf("%s: %s", f.File, f.Message)
+	return fmt.Sprintf("%s:%d: %s", f.File, f.Line, f.Message)
 }
 
 // Checker is a function that inspects a set of files and returns any

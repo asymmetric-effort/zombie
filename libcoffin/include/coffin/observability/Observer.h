@@ -20,7 +20,7 @@ namespace coffin::observability {
  * @name Severity
  * @brief Log severity levels matching the proto/log/log.proto Severity enum.
  */
-enum class Severity : int {
+enum class Severity : std::uint8_t {
     Unspecified = 0,
     Emergency = 1,
     Alert = 2,
@@ -37,11 +37,21 @@ enum class Severity : int {
  * @brief A single log entry matching proto/log/log.proto LogRecord.
  */
 struct LogEntry {
-    std::int64_t timestamp_unix_nano = 0; ///< Timestamp in nanoseconds since epoch.
-    Severity severity = Severity::Informational; ///< Severity level.
-    std::vector<std::uint8_t> message;    ///< Log message bytes.
-    std::string container_id;             ///< Container identifier.
-    std::string operation;                ///< Operation name (e.g. "create", "start").
+    /// @name timestamp_unix_nano
+    /// @brief Timestamp in nanoseconds since epoch.
+    std::int64_t timestamp_unix_nano = 0;
+    /// @name severity
+    /// @brief Severity level.
+    Severity severity = Severity::Informational;
+    /// @name message
+    /// @brief Log message bytes.
+    std::vector<std::uint8_t> message;
+    /// @name container_id
+    /// @brief Container identifier.
+    std::string container_id;
+    /// @name operation
+    /// @brief Operation name (e.g. "create", "start").
+    std::string operation;
 };
 
 /**
@@ -49,8 +59,12 @@ struct LogEntry {
  * @brief A single stats entry matching proto/stats/stats.proto StatsEntry.
  */
 struct StatsEntry {
-    std::vector<std::uint8_t> key; ///< Metric key bytes.
-    std::uint64_t value = 0;      ///< Metric value (uint64 for simplicity).
+    /// @name key
+    /// @brief Metric key bytes.
+    std::vector<std::uint8_t> key;
+    /// @name value
+    /// @brief Metric value (uint64 for simplicity).
+    std::uint64_t value = 0;
 };
 
 /**
@@ -58,13 +72,27 @@ struct StatsEntry {
  * @brief Container stats message matching proto/stats/stats.proto StatsMessage.
  */
 struct StatsMessage {
-    std::string container_id;              ///< Container identifier.
-    bool healthy = true;                   ///< Health flag.
-    std::uint64_t heartbeat = 0;           ///< Heartbeat counter.
-    std::uint64_t memory_bytes = 0;        ///< Memory usage in bytes.
-    std::uint64_t cpu_usage_usec = 0;      ///< CPU usage in microseconds.
-    std::uint64_t pid_count = 0;           ///< Number of processes.
-    std::vector<StatsEntry> extra_entries; ///< Additional stats entries.
+    /// @name container_id
+    /// @brief Container identifier.
+    std::string container_id;
+    /// @name healthy
+    /// @brief Health flag.
+    bool healthy = true;
+    /// @name heartbeat
+    /// @brief Heartbeat counter.
+    std::uint64_t heartbeat = 0;
+    /// @name memory_bytes
+    /// @brief Memory usage in bytes.
+    std::uint64_t memory_bytes = 0;
+    /// @name cpu_usage_usec
+    /// @brief CPU usage in microseconds.
+    std::uint64_t cpu_usage_usec = 0;
+    /// @name pid_count
+    /// @brief Number of processes.
+    std::uint64_t pid_count = 0;
+    /// @name extra_entries
+    /// @brief Additional stats entries.
+    std::vector<StatsEntry> extra_entries;
 };
 
 /**
@@ -94,10 +122,21 @@ public:
      */
     ~Observer();
 
+    /// @name Observer
+    /// @brief Not copyable, because it owns its sockets.
     Observer(const Observer&) = delete;
+
+    /// @name operator=
+    /// @brief Not copyable, because it owns its sockets.
     Observer& operator=(const Observer&) = delete;
-    Observer(Observer&&) noexcept;
-    Observer& operator=(Observer&&) noexcept;
+
+    /// @name Observer
+    /// @brief Not movable, because its lock cannot move.
+    Observer(Observer&&) = delete;
+
+    /// @name operator=
+    /// @brief Not movable, because its lock cannot move.
+    Observer& operator=(Observer&&) = delete;
 
     /**
      * @name setLogSocket
@@ -187,27 +226,37 @@ private:
     /**
      * @name closeSocket
      * @brief Close a socket file descriptor.
-     * @param fd Socket file descriptor to close.
+     * @param descriptor Socket file descriptor to close.
      */
-    static void closeSocket(int& fd);
+    static void closeSocket(int& descriptor);
 
     /**
      * @name sendData
      * @brief Send raw data to a socket, reconnecting on failure.
-     * @param fd Reference to the socket fd (may be updated on reconnect).
+     * @param descriptor Reference to the socket descriptor (may be updated on reconnect).
      * @param path Socket path for reconnection.
      * @param data Data bytes to send.
      * @return True if data was sent successfully.
      */
-    bool sendData(int& fd, const std::string& path, const std::vector<std::uint8_t>& data);
+    static bool sendData(int& descriptor, const std::string& path, const std::vector<std::uint8_t>& data);
 
-    std::mutex mutex_;           ///< Protects socket state.
-    std::string log_path_;       ///< Log socket path.
-    std::string stats_path_;     ///< Stats socket path.
-    int log_fd_ = -1;            ///< Log socket file descriptor.
-    int stats_fd_ = -1;          ///< Stats socket file descriptor.
+    /// @name mutex_
+    /// @brief Protects socket state.
+    std::mutex mutex_;
+    /// @name log_path_
+    /// @brief Log socket path.
+    std::string log_path_;
+    /// @name stats_path_
+    /// @brief Stats socket path.
+    std::string stats_path_;
+    /// @name log_fd_
+    /// @brief Log socket file descriptor.
+    int log_fd_ = -1;
+    /// @name stats_fd_
+    /// @brief Stats socket file descriptor.
+    int stats_fd_ = -1;
 };
 
-} // namespace coffin::observability
+}  // namespace coffin::observability
 
-#endif // COFFIN_OBSERVABILITY_OBSERVER_H
+#endif  // COFFIN_OBSERVABILITY_OBSERVER_H

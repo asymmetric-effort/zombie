@@ -6,7 +6,10 @@
  */
 
 #include "coffin/oci/Bundle.h"
+
 #include "coffin/common/exceptions/CoffinException.h"
+
+#include <filesystem>
 
 namespace coffin::oci {
 
@@ -16,8 +19,7 @@ namespace coffin::oci {
  * @param bundle_path Path to the OCI bundle directory.
  * @throws coffin::CoffinException if the bundle is invalid.
  */
-Bundle::Bundle(const std::filesystem::path& bundle_path)
-    : bundle_path_(std::filesystem::absolute(bundle_path)) {
+Bundle::Bundle(const std::filesystem::path& bundle_path) : bundle_path_(std::filesystem::absolute(bundle_path)) {
     validate();
 }
 
@@ -26,27 +28,21 @@ Bundle::Bundle(const std::filesystem::path& bundle_path)
  * @brief Return the absolute path to the bundle directory.
  * @return Absolute path to the bundle directory.
  */
-const std::filesystem::path& Bundle::path() const noexcept {
-    return bundle_path_;
-}
+const std::filesystem::path& Bundle::path() const noexcept { return bundle_path_; }
 
 /**
  * @name rootfsPath
  * @brief Return the absolute path to the rootfs directory.
  * @return Absolute path to the rootfs directory.
  */
-std::filesystem::path Bundle::rootfsPath() const {
-    return bundle_path_ / "rootfs";
-}
+std::filesystem::path Bundle::rootfsPath() const { return bundle_path_ / "rootfs"; }
 
 /**
  * @name configPath
  * @brief Return the absolute path to the config.json file.
  * @return Absolute path to the config.json file.
  */
-std::filesystem::path Bundle::configPath() const {
-    return bundle_path_ / "config.json";
-}
+std::filesystem::path Bundle::configPath() const { return bundle_path_ / "config.json"; }
 
 /**
  * @name validate
@@ -71,4 +67,4 @@ void Bundle::validate() const {
     }
 }
 
-} // namespace coffin::oci
+}  // namespace coffin::oci

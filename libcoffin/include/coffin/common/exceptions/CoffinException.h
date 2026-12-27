@@ -27,19 +27,8 @@ public:
      * @param message Description of the error.
      */
     explicit CoffinException(const std::string& message);
-
-    /**
-     * @name ~CoffinException
-     * @brief Default virtual destructor (Rule of Zero).
-     */
-    ~CoffinException() override = default;
-
-    CoffinException(const CoffinException&) = default;
-    CoffinException& operator=(const CoffinException&) = default;
-    CoffinException(CoffinException&&) = default;
-    CoffinException& operator=(CoffinException&&) = default;
 };
 
-} // namespace coffin
+}  // namespace coffin
 
-#endif // COFFIN_COMMON_EXCEPTIONS_COFFINEXCEPTION_H
+#endif  // COFFIN_COMMON_EXCEPTIONS_COFFINEXCEPTION_H
