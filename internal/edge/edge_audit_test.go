@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -785,7 +786,7 @@ func TestTCP_Proxy_ContextCancel(t *testing.T) {
 	sel := NewSelector(SelectorConfig{HubClient: hub})
 	stream := &mockStreamConn{readErr: nil, readData: make([]byte, 0)}
 	// Use a stream that blocks on read
-	blockingStream := &blockingStreamConn{}
+	blockingStream := newBlockingStreamConn()
 	proxy := NewTCPProxy([16]byte{1}, sel, &blockingStreamForwarder{stream: blockingStream})
 	_ = stream
 	client, server := net.Pipe()
@@ -809,27 +810,24 @@ func (b *blockingStreamForwarder) ForwardStream([]byte, []byte) (StreamConn, err
 	return b.stream, nil
 }
 
+// blockingStreamConn is a stream that sends nothing until it is closed.
 type blockingStreamConn struct {
 	closed chan struct{}
+	once   sync.Once
+}
+
+func newBlockingStreamConn() *blockingStreamConn {
+	return &blockingStreamConn{closed: make(chan struct{})}
 }
 
 func (b *blockingStreamConn) Read(p []byte) (int, error) {
-	if b.closed == nil {
-		b.closed = make(chan struct{})
-	}
 	<-b.closed
 	return 0, io.EOF
 }
 
 func (b *blockingStreamConn) Write(p []byte) (int, error) { return len(p), nil }
 func (b *blockingStreamConn) Close() error {
-	if b.closed != nil {
-		select {
-		case <-b.closed:
-		default:
-			close(b.closed)
-		}
-	}
+	b.once.Do(func() { close(b.closed) })
 	return nil
 }
 
@@ -1511,7 +1509,7 @@ func TestServer_HandleTCPConn_ContextCancel(t *testing.T) {
 	hub := newMockHubClient()
 	hub.addHost([]byte{1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, []byte("h1"), true)
 	sel := NewSelector(SelectorConfig{HubClient: hub})
-	blockStream := &blockingStreamConn{}
+	blockStream := newBlockingStreamConn()
 	fwd := &blockingStreamForwarder{stream: blockStream}
 
 	cfg := DefaultServerConfig()

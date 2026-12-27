@@ -3,6 +3,7 @@ package zombied
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"sync"
 )
@@ -49,6 +50,10 @@ type Runtime struct {
 	replicas map[string]*Replica
 	stopped  bool
 	server   *Server
+
+	// healthListener and healthServer serve the health check endpoint.
+	healthListener net.Listener
+	healthServer   *http.Server
 }
 
 // NewRuntime creates a Runtime with the given configuration. If no
@@ -68,16 +73,26 @@ func NewRuntime(cfg RuntimeConfig) *Runtime {
 }
 
 // Run starts the runtime, including the health check server and the
-// request routing server. It blocks until the runtime is stopped.
+// request routing server. It blocks until the runtime is stopped, and then
+// returns nil. It returns ErrRuntimeStopped if the runtime was stopped before.
 func (r *Runtime) Run() error {
-	// Start the request routing server for zombie-edge connections.
-	r.server = NewServer(ServerConfig{
-		SocketPath: r.config.SocketPath,
-		Runtime:    r,
-		CfgReader:  r.config.CfgReader,
-	})
-	if err := r.server.Start(); err != nil {
-		return fmt.Errorf("zombied: start request server: %w", err)
+	if err := r.start(); err != nil {
+		return err
+	}
+	if err := r.healthServer.Serve(r.healthListener); !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("zombied: health server: %w", err)
+	}
+	return nil
+}
+
+// start opens the sockets of the runtime. If one of them cannot be opened, it
+// leaves none open.
+func (r *Runtime) start() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.stopped {
+		return ErrRuntimeStopped
 	}
 
 	mux := http.NewServeMux()
@@ -88,14 +103,27 @@ func (r *Runtime) Run() error {
 		addr = ":8080"
 	}
 
-	r.health.SetHealthy(true)
-
-	server := &http.Server{
-		Addr:    addr,
-		Handler: mux,
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("zombied: start health server: %w", err)
 	}
 
-	return server.ListenAndServe()
+	// Start the request routing server for zombie-edge connections.
+	server := NewServer(ServerConfig{
+		SocketPath: r.config.SocketPath,
+		Runtime:    r,
+		CfgReader:  r.config.CfgReader,
+	})
+	if err := server.Start(); err != nil {
+		_ = listener.Close()
+		return fmt.Errorf("zombied: start request server: %w", err)
+	}
+
+	r.server = server
+	r.healthListener = listener
+	r.healthServer = &http.Server{Handler: mux}
+	r.health.SetHealthy(true)
+	return nil
 }
 
 // Stop gracefully stops the runtime, request server, and all replicas.
@@ -108,6 +136,8 @@ func (r *Runtime) Stop() error {
 
 	if r.server != nil {
 		r.server.Stop()
+		// Run closes the listener if it did not serve it yet.
+		_ = r.healthServer.Close()
 	}
 
 	// Stop all replicas.
