@@ -7,7 +7,7 @@ require (
 	github.com/rhysd/actionlint v1.7.12
 	github.com/spf13/cobra v1.9.1
 	github.com/yuin/goldmark v1.8.8
-	go.yaml.in/yaml/v4 v4.0.0-rc.3
+	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/sys v0.51.0
 	google.golang.org/grpc v1.86.0
